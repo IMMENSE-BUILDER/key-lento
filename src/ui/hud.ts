@@ -137,12 +137,12 @@ export class Hud {
   }
   private bigMap() {
     const c = this.c, g = this.g, m = g.isl.map; c.fillStyle = '#2f9f98'; c.fillRect(0, 0, this.w, this.h);
-    const O = 118, ov = (this.h - 34) / (at(CHAIN_END, 0).z + 480), f = at(g.mapS, 0), k = 0.42, ox = Math.round(O + (this.w - O) / 2 - Island.mapX(f.x) * k), oy = Math.round(this.h / 2 - Island.mapZ(f.z) * k), q = (x: number, z: number): [number, number] => [Math.round(ox + Island.mapX(x) * k), Math.round(oy + Island.mapZ(z) * k)];
+    const ov = (this.h - 34) / (at(CHAIN_END, 0).z + 480), O = Math.round((at(CHAIN_END, 170).x + 500) * ov) + 8, f = at(g.mapS, 0), k = 0.42, ox = Math.round(O + (this.w - O) / 2 - Island.mapX(f.x) * k), oy = Math.round(this.h / 2 - Island.mapZ(f.z) * k), q = (x: number, z: number): [number, number] => [Math.round(ox + Island.mapX(x) * k), Math.round(oy + Island.mapZ(z) * k)];
     c.drawImage(m, ox, oy, m.width * k, m.height * k);
     const dot = (x: number, z: number, col: string, s: string, left = false) => { const [a, b] = q(x, z); c.fillStyle = INK; c.fillRect(a - 3, b - 3, 7, 7); c.fillStyle = col; c.fillRect(a - 2, b - 2, 5, 5); if (s) drawTextO(c, s, left ? a - 7 - textWidth(s) : a + 7, b - 3, CREAM); };
     const P = g.isl.places; dot(P.brian.x, P.brian.z, GOLD, 'BRIAN'); for (const n in P) { const [t, id] = [n.split(':')[0], P[n]]; if (t === 'ammo') dot(id.x, id.z, '#f08a3a', 'AMMO'); if (t === 'clinic') dot(id.x, id.z, '#fff', 'CLINIC'); if (t === 'police') dot(id.x, id.z, '#5a92f0', 'POLICE'); } dot(P.home.x, P.home.z, '#7fd06a', 'HOME'); dot(P.lighthouse.x, P.lighthouse.z, RED, 'LIGHTHOUSE'); dot(P.planeDock.x, P.planeDock.z, '#7fe0d8', 'SEAPLANE', true); dot(P.pickup.x, P.pickup.z, '#e0a0d0', 'TRAILER PARK'); dot(P.drop.x, P.drop.z, RED, 'BEACH');
     if (g.heroCar && !g.heroCar.dead) dot(g.heroCar.x, g.heroCar.z, '#f59a1f', ''); const t = g.missions.target(); if (t && g.missions.active) dot(t.x, t.z, PINK, 'OBJECTIVE'); if (Math.floor(performance.now() / 250) % 2) dot(g.focusX, g.focusZ, '#fff', 'YOU');
-    for (const n of KEYS.slice(1)) { const [a, b] = q(at((n.s0 + n.s1) / 2, -n.west - 60).x, at((n.s0 + n.s1) / 2, 0).z); drawTextO(c, n.name, a - textWidth(n.name, 2), b, '#fff3d0', 2); }
+    for (const n of KEYS.slice(1)) { const [a, b] = q(at((n.s0 + n.s1) / 2, -n.west - 60).x, at((n.s0 + n.s1) / 2, 0).z); drawTextO(c, n.name, Math.max(O + 6, a - textWidth(n.name, 2)), b, '#fff3d0', 2); }
     // Whole chain down the left, with the part on show outlined.
     this.box(0, 0, O, this.h, INK); c.fillStyle = '#2f9f98'; c.fillRect(0, 0, O - 2, this.h); c.drawImage(m, 4, 10, m.width * ov, m.height * ov);
     const my = (z: number) => 10 + Island.mapZ(z) * ov, half = this.h / 2 / k; c.strokeStyle = '#fff3d0'; c.lineWidth = 1; c.strokeRect(2.5, Math.round(my(f.z - half)) + 0.5, O - 8, Math.round(half * 2 * ov));

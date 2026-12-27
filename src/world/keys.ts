@@ -9,10 +9,13 @@ const WARM: [number, number, number] = [1.25, 0.98, 0.5];
 const SIGN = [['#f3b52f', '#5a2413'], ['#1f8f8a', '#fdf3dc'], ['#e2508a', '#fff3e4'], ['#f7efdf', '#c63a2c'], ['#23365c', '#f8d978'], ['#d8402f', '#fdf3dc'], ['#3a2a52', '#5ef0dc']];
 type Side = 1 | -1;
 
-export function buildKeys(i: Island) {
+/** Land and bridges go down before any roads, on the map as well as in the world. */
+export function buildLand(i: Island) {
   for (const b of BRIDGES) bridge(i, b);
+  for (const k of KEYS.slice(1)) ground(i, k);
+}
+export function buildKeys(i: Island) {
   for (const k of KEYS.slice(1)) {
-    ground(i, k);
     ({ sombra, mangrove, cargo, dorada } as Record<string, (i: Island, k: Key) => void>)[k.id](i, k);
     street(i, k);
     plants(i, k);
@@ -170,6 +173,7 @@ function plaza(i: Island, a: number, b: number, e: Side) {
 
 function mangrove(i: Island, k: Key) {
   const r = i.rng;
+  piers(i, k, false);
   // Still pools, darker at the rim.
   for (let n = 0, t = 0; n < 34 && t < 900; t++) {
     const s = r.range(k.s0 + 24, k.s1 - 24), e = r.chance(0.5) ? 1 : -1, d = e * r.range(88, 116), R = r.range(4, 9);
@@ -188,7 +192,6 @@ function mangrove(i: Island, k: Key) {
       if (r.chance(0.55) && i.isFree(s, e * 88, 7) && !PIERS.some((p) => p.side === e && Math.abs(p.s - s) < 11)) i.house(s, e * 88, e > 0 ? 'W' : 'E', e * 70);
     }
   });
-  piers(i, k, false);
   // Watchtower over the swamp.
   const { g, p, yaw } = i.place(2478, 40, 'S');
   for (const x of [-1.8, 1.8]) for (const z of [-1.8, 1.8]) g.box(x, 0, z, 0.3, 11, 0.3, 0x6f543c);

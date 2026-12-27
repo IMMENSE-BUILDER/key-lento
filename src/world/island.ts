@@ -6,7 +6,7 @@ import { U } from '../render/shaders';
 import { Geo, Opt } from './builder';
 import { Nav, nodeSD, EDGES } from './nav';
 import { Props, PropType } from './props';
-import { buildKeys } from './keys';
+import { buildKeys, buildLand } from './keys';
 import { ALL_ROWS, BRIDGES, BRIDGE_HW, BRIDGE_OUT, CHAIN_END, KEYS, keyAt, COL, DECKS, DROP, P, PIER_END, PIER_S, ROWS, S0, S1, ST, eastShore, headingAt, isLandSD, westShore } from './path';
 
 type Face = 'N' | 'S' | 'E' | 'W';
@@ -47,6 +47,8 @@ export class Island {
     this.mc.fillStyle = '#2f9f98';
     this.mc.fillRect(0, 0, this.map.width, this.map.height);
     this.terrain();
+    // A separate seed keeps Key Lento itself unchanged.
+    const own = this.rng; this.rng = new Rng(90210); buildLand(this); this.rng = own;
     this.roads();
     this.blocks();
     this.harbor();
