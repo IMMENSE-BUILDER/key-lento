@@ -52,6 +52,7 @@ export class Game {
     this.missions = new Missions(this); this.hud = new Hud(this);
     const h = this.isl.places.heroCar; this.heroCar = this.fleet.spawn('hero', h.x, h.z, h.yaw); this.heroCar.role = 'idle';
     this.fleet.park(); this.fleet.seed(); this.folk.seed(); this.giveAmmo(1); this.extras = new Extras(this);
+    if (this.extras.ride !== 'hero') { this.fleet.remove(this.heroCar); this.heroCar = this.fleet.spawn(this.extras.ride, h.x, h.z, h.yaw); this.heroCar.role = 'idle'; }
     const g = (f: (q: Geo) => void) => { const q = new Geo(); q.at(0, 0, 0); f(q); return q.build(); };
     this.dropGeo = { cash: g((q) => { q.box(0, 0.25, 0, 0.7, 0.3, 0.45, 0x7fd06a); q.box(0, 0.25, 0, 0.2, 0.32, 0.47, 0xf6efe1); }), ammo: g((q) => { q.box(0, 0.2, 0, 0.7, 0.45, 0.5, 0x5a6a4a); q.box(0, 0.36, 0, 0.72, 0.12, 0.52, 0xf6cf4e); }) };
     this.ring = new THREE.Mesh(g((q) => { for (let i = 0; i < 20; i++) { if (i % 5 === 4) continue; const p = (j: number, r: number): [number, number, number] => [Math.sin((j / 20) * 6.2832) * r, 0.16, Math.cos((j / 20) * 6.2832) * r]; q.poly([p(i, 1), p(i + 1, 1), p(i + 1, 0.86), p(i, 0.86)], 0xf25a9c, { emis: 1.55, id: 0 }); } }), this.mat);
@@ -84,7 +85,7 @@ export class Game {
     if (!this.heroCar || this.heroCar.dead || this.heroCar.sinking) { if (this.heroCar && this.fleet.list.includes(this.heroCar)) this.fleet.remove(this.heroCar); this.heroCar = null; }
     if (this.heroCar) this.fleet.remove(this.heroCar);
     const s = this.isl.spots.map((q) => ({ q, d: dist2(q.x, q.z, p.x, p.z) })).sort((a, b) => a.d - b.d).find((c) => !this.fleet.list.some((v) => dist2(v.x, v.z, c.q.x, c.q.z) < 3.4))!.q;
-    this.heroCar = this.fleet.spawn('hero', s.x, s.z, s.yaw); this.fleet.park(); this.fleet.seed(); this.folk.seed();
+    this.heroCar = this.fleet.spawn(this.extras.ride, s.x, s.z, s.yaw); this.fleet.park(); this.fleet.seed(); this.folk.seed();
   }
 
   // ---------- vehicles ----------
