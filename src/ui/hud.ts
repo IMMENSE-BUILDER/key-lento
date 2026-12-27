@@ -46,7 +46,7 @@ export class Hud {
     this.toastT -= dt;
     if (!g.missions.talking) this.markers();
     this.vitals(); this.minimap(); this.objective();
-    if (g.missions.talking) this.dialogue(); else { this.prompt(); if (!this.wheel) this.crosshair(); }
+    if (g.missions.talking) this.dialogue(); else { this.prompt(); if (!this.wheel && !g.marine.occupied) this.crosshair(); }
     if (this.wheel) this.radial();
     if (this.toastT > 0) this.mid(this.toastS, 58, GOLD, 2);
     if (this.ban) { const b = this.ban; b.t -= dt; const s = clamp((4.6 - b.t) * 5, 0, 1), y = Math.round(this.h * 0.32), H = Math.round(48 * s); c.fillStyle = 'rgba(20,16,30,.78)'; c.fillRect(0, y + 24 - H / 2, this.w, H); if (s === 1) { this.mid(b.a, y + 8, b.col, 3); this.mid(b.b, y + 34, CREAM); } if (b.t <= 0) this.ban = null; }
@@ -62,8 +62,22 @@ export class Hud {
     const H = ['.kk.kk.', 'krrkrrk', 'krrrrrk', '.krrrk.', '..krk..', '...k...']; H.forEach((r, j) => [...r].forEach((q, i) => { if (q !== '.') { c.fillStyle = q === 'k' ? INK : RED; c.fillRect(R - 100 + i * 2, 7 + j * 2, 2, 2); } }));
     const m = '$' + g.money.toLocaleString('en-US'); drawTextO(c, m, R - textWidth(m, 2), 24, GREEN, 2, INK);
     const w = g.player.weapon, ic = ICON[w], iw = ic[0].length, bx = R - 162;
-    this.box(bx, 9, 48, 26); px(c, ic, bx + ((48 - iw * 2) >> 1), 13, 2);
-    if (w !== 'fists') { const s = g.reloading > 0 ? 'RELOAD' : `${g.clip[w]}/${g.ammo[w]}`; drawTextO(c, s, bx + ((48 - textWidth(s)) >> 1), 41, g.clip[w] ? CREAM : '#f0524a'); }
+    if (g.marine.occupied) {
+      const boat = g.marine;
+      const speed = `${Math.round(Math.abs(boat.speed) * 1.944)} KT`;
+      this.box(bx, 9, 48, 26, INK);
+      drawText(c, speed, bx + ((48 - textWidth(speed)) >> 1), 12, '#70ecda');
+      drawText(c, 'BOOST', bx + 9, 23, CREAM);
+      c.fillStyle = boat.boosting ? GOLD : '#70ecda'; c.fillRect(bx, 32, Math.round(48 * boat.boost), 3);
+      if (boat.offers) this.mid(`CARGO   ${boat.offers}`, this.h - 22, '#70ecda');
+      if (g.missions.cur?.type === 'freight') {
+        drawTextO(c, `CRATES ${boat.intact}/3`, 9, 23, boat.intact === 1 ? RED : GOLD);
+        if (g.hint) this.mid('EXIT CANCELS DELIVERY', this.h - 22, GOLD);
+      }
+    } else {
+      this.box(bx, 9, 48, 26); px(c, ic, bx + ((48 - iw * 2) >> 1), 13, 2);
+      if (w !== 'fists') { const s = g.reloading > 0 ? 'RELOAD' : `${g.clip[w]}/${g.ammo[w]}`; drawTextO(c, s, bx + ((48 - textWidth(s)) >> 1), 41, g.clip[w] ? CREAM : '#f0524a'); }
+    }
     // Six stars; earned ones blink while the police have lost you.
     const L = g.law, S = ['....k....', '...kyk...', 'kkkkykkkk', 'kyyyyyyyk', '.kyyyyyk.', '.kyykyyk.', '.kyk.kyk.', '.kk...kk.'];
     if (L.stars) for (let i = 0; i < 6; i++) { const on = i < L.stars && !(L.blink && Math.floor(g.time * 5) % 2); S.forEach((r, j) => [...r].forEach((q, n) => { if (q !== '.') { c.fillStyle = q === 'k' ? INK : on ? (L.stars === 6 ? '#ff5a4a' : GOLD) : 'rgba(60,52,76,.75)'; c.fillRect(R - 78 + i * 13 + n, 44 + j, 1, 1); } })); }
@@ -84,18 +98,27 @@ export class Hud {
     L.forEach((l, i) => this.mid(l, 10 + i * 9 * k, this.g.missions.flash > 0 && Math.floor(this.g.missions.flash * 8) % 2 ? GOLD : '#fffaf0', L.length > 1 ? 1 : k));
   }
   private minimap() {
-    const c = this.c, g = this.g, S = 88, x0 = 9, y0 = this.h - S - 9, m = g.isl.map, z = 1.725;
+    const c = this.c, g = this.g, S = 88, x0 = 9, y0 = this.h - S - 9, m = g.isl.map, z = g.marine.occupied ? 0.31 : 1.725;
     c.fillStyle = INK; c.fillRect(x0 - 3, y0 - 3, S + 6, S + 6); c.fillStyle = '#fbf6ea'; c.fillRect(x0 - 2, y0 - 2, S + 4, S + 4);
     c.save(); c.beginPath(); c.rect(x0, y0, S, S); c.clip(); c.fillStyle = '#2f9f98'; c.fillRect(x0, y0, S, S);
-    const cx = x0 + S / 2, cy = y0 + S / 2, k = z * Island.mapScale; void k;
+    const cx = x0 + S / 2, cy = y0 + S / 2;
     c.translate(cx, cy); c.scale(z, z); c.drawImage(m, -Math.round(Island.mapX(g.focusX)), -Math.round(Island.mapZ(g.focusZ))); c.restore();
     const blip = (x: number, zz: number, col: string, s = 3, edge = false) => { let dx = (x - g.focusX) * Island.mapScale * z, dy = (zz - g.focusZ) * Island.mapScale * z; const M = S / 2 - 4; if (Math.abs(dx) > M || Math.abs(dy) > M) { if (!edge) return; const q = M / Math.max(Math.abs(dx), Math.abs(dy)); dx *= q; dy *= q; } c.fillStyle = INK; c.fillRect(Math.round(cx + dx - s / 2) - 1, Math.round(cy + dy - s / 2) - 1, s + 2, s + 2); c.fillStyle = col; c.fillRect(Math.round(cx + dx - s / 2), Math.round(cy + dy - s / 2), s, s); };
     for (const k2 of ['ammo', 'clinic', 'home']) { const p = g.isl.nearestPlace(k2, g.focusX, g.focusZ); if (p) blip(p.x, p.z, k2 === 'ammo' ? '#f08a3a' : k2 === 'clinic' ? '#fff' : '#7fd06a', 2); }
     for (const u of g.law.units) blip(u.v.x, u.v.z, Math.floor(g.time * 6) % 2 ? '#ff4a4a' : '#4a7aff', 3); for (const o of g.law.officers) if (!o.dead) blip(o.x, o.z, '#6a9aff', 2);
     if (g.heroCar && g.heroCar !== g.car && !g.heroCar.dead) blip(g.heroCar.x, g.heroCar.z, '#f59a1f', 3);
     if (!g.missions.active) { for (const q of g.missions.givers) if (g.missions.open(q.who)) blip(q.a.x, q.a.z, GOLD, 3); for (const r of g.extras.races) blip(r.start.x, r.start.z, '#c9a0ff', 3); } for (const s of g.extras.stops) blip(s.x, s.z, '#7fe0d8', 2);
+    for (const port of g.marine.ports) blip(port.x, port.z, '#58eaff', 4);
+    const step = g.missions.cur;
+    if (step?.type === 'freight') {
+      const next = step.gates[g.missions.gate + 1];
+      if (next) blip(next.x, next.z, '#ffafd0', 2);
+    } else if (g.marine.occupied) {
+      const nearest = g.marine.ports.reduce((a, b) => g.distTo(a.x, a.z) < g.distTo(b.x, b.z) ? a : b);
+      blip(nearest.x, nearest.z, '#58eaff', 4, true);
+    }
     const t = g.missions.target(); if (t) blip(t.x, t.z, g.missions.active ? PINK : GOLD, 4, true);
-    const a = g.car?.yaw ?? (g.plane.occupied ? g.plane.yaw : g.player.aiming ? g.player.aimYaw : g.player.yaw);
+    const a = g.car?.yaw ?? (g.marine.occupied ? g.marine.yaw : g.plane.occupied ? g.plane.yaw : g.player.aiming ? g.player.aimYaw : g.player.yaw);
     for (let i = 5; i >= -3; i--) { const w = i > 3 ? 0 : i > 1 ? 1 : i > -1 ? 2 : i === -1 ? 3 : 0; for (let j = -w - 1; j <= w + 1; j++) { const inn = Math.abs(j) <= w && i < 5 && i > -3; c.fillStyle = inn ? '#fff' : INK; c.fillRect(Math.round(cx + Math.sin(a) * i + Math.cos(a) * j), Math.round(cy + Math.cos(a) * i - Math.sin(a) * j), 1, 1); } }
     c.fillStyle = INK; c.fillRect(cx - 5, y0 - 5, 10, 11); drawText(c, 'N', cx - 2, y0 - 3, '#fbf6ea');
   }
@@ -145,6 +168,14 @@ export class Hud {
     const ov = (this.h - 34) / (at(CHAIN_END, 0).z + 480), O = Math.round((at(CHAIN_END, 170).x + 500) * ov) + 8, f = at(g.mapS, 0), k = 0.42, ox = Math.round(O + (this.w - O) / 2 - Island.mapX(f.x) * k), oy = Math.round(this.h / 2 - Island.mapZ(f.z) * k), q = (x: number, z: number): [number, number] => [Math.round(ox + Island.mapX(x) * k), Math.round(oy + Island.mapZ(z) * k)];
     c.drawImage(m, ox, oy, m.width * k, m.height * k);
     const dot = (x: number, z: number, col: string, s: string, left = false) => { const [a, b] = q(x, z); c.fillStyle = INK; c.fillRect(a - 3, b - 3, 7, 7); c.fillStyle = col; c.fillRect(a - 2, b - 2, 5, 5); if (s) drawTextO(c, s, left ? a - 7 - textWidth(s) : a + 7, b - 3, CREAM); };
+    const step = g.missions.cur;
+    if (step?.type === 'freight') {
+      c.save(); c.strokeStyle = PINK; c.lineWidth = 2; c.setLineDash([4, 4]); c.beginPath();
+      c.moveTo(...q(g.focusX, g.focusZ));
+      for (const gate of step.gates.slice(g.missions.gate)) c.lineTo(...q(gate.x, gate.z));
+      c.stroke(); c.restore();
+    }
+    for (const port of g.marine.ports) dot(port.x, port.z, '#58eaff', 'SPEEDBOAT', true);
     const P = g.isl.places; for (const v of g.missions.givers) dot(v.a.x, v.a.z, g.missions.open(v.who) ? GOLD : '#8a8794', v.who.toUpperCase()); for (const r of g.extras.races) dot(r.start.x, r.start.z, '#c9a0ff', 'RACE'); for (const s of g.extras.stops) dot(s.x, s.z, '#7fe0d8', 'BUS'); g.extras.trades.forEach((t, i) => dot(t.x, t.z, g.extras.owned.has(i) ? '#8fe04a' : '#e8e0c8', t.name.toUpperCase())); dot(g.extras.dealer.x, g.extras.dealer.z, '#f08434', 'CAR DEALER'); for (const n in P) { const [t, id] = [n.split(':')[0], P[n]]; if (t === 'ammo') dot(id.x, id.z, '#f08a3a', 'AMMO'); if (t === 'clinic') dot(id.x, id.z, '#fff', 'CLINIC'); if (t === 'police') dot(id.x, id.z, '#5a92f0', 'POLICE'); } dot(P.home.x, P.home.z, '#7fd06a', 'HOME'); dot(P.lighthouse.x, P.lighthouse.z, RED, 'LIGHTHOUSE'); dot(P.planeDock.x, P.planeDock.z, '#7fe0d8', 'SEAPLANE', true); dot(P.pickup.x, P.pickup.z, '#e0a0d0', 'TRAILER PARK'); dot(P.drop.x, P.drop.z, RED, 'BEACH');
     if (g.heroCar && !g.heroCar.dead) dot(g.heroCar.x, g.heroCar.z, '#f59a1f', ''); const t = g.missions.target(); if (t && g.missions.active) dot(t.x, t.z, PINK, 'OBJECTIVE'); if (Math.floor(performance.now() / 250) % 2) dot(g.focusX, g.focusZ, '#fff', 'YOU');
     for (const n of KEYS.slice(1)) { const [a, b] = q(at((n.s0 + n.s1) / 2, -n.west - 60).x, at((n.s0 + n.s1) / 2, 0).z); drawTextO(c, n.name, Math.max(O + 6, a - textWidth(n.name, 2)), b, '#fff3d0', 2); }
@@ -154,10 +185,15 @@ export class Hud {
     for (const n of KEYS) drawTextO(c, n.name, 6, Math.round(my(at(n.s0, 0).z)) + 4, CREAM); c.fillStyle = PINK; c.fillRect(Math.round(4 + Island.mapX(g.focusX) * ov) - 2, Math.round(my(g.focusZ)) - 2, 5, 5);
     this.mid('W/S: SCROLL   M: CLOSE', this.h - 16, CREAM);
   }
-  private static KEYS = [['WASD', 'WALK / DRIVE / FLY'], ['SHIFT', 'SPRINT'], ['MOUSE', 'AIM AND SHOOT / PUNCH'], ['E OR F', 'ENTER, EXIT, INTERACT'], ['TAB OR Q', 'WEAPON WHEEL (HOLD)'], ['1-5, WHEEL', 'QUICK SWITCH'], ['R', 'RELOAD / CAR RADIO'], ['SPACE', 'HANDBRAKE / DROP CARGO'], ['H', 'HORN'], ['T / G', 'START TAXI SHIFT / RACE'], ['M', 'MAP'], ['V', 'POSTCARD VIEW'], ['N', 'MUTE'], ['ESC OR P', 'PAUSE']];
+  private static KEYS = [['WASD', 'WALK / DRIVE / FLY'], ['SHIFT', 'SPRINT'], ['MOUSE', 'AIM AND SHOOT / PUNCH'], ['E OR F', 'ENTER, EXIT, INTERACT'], ['TAB OR Q', 'WEAPON WHEEL (HOLD)'], ['1-5, WHEEL', 'QUICK SWITCH'], ['R', 'RELOAD / RADIO'], ['SPACE', 'HANDBRAKE / DROP / BOAT BOOST'], ['H', 'HORN'], ['T / G', 'START TAXI SHIFT / RACE'], ['T / G AT PIER', 'CARGO SOUTH / NORTH'], ['M', 'MAP'], ['V', 'POSTCARD VIEW'], ['N', 'MUTE'], ['ESC OR P', 'PAUSE']];
   private pause() {
     const c = this.c, w = 330, h = 40 + Hud.KEYS.length * 13 + 66, x = (this.w - w) >> 1, y = (this.h - h) >> 1; c.fillStyle = 'rgba(20,16,30,.6)'; c.fillRect(0, 0, this.w, this.h); this.box(x, y, w, h); this.mid('PAUSED', y + 10, INK, 2, false);
-    Hud.KEYS.forEach(([a, b], i) => { drawText(c, a, x + 24, y + 36 + i * 13, '#c03a78'); drawText(c, b, x + 118, y + 36 + i * 13, INK); }); const g = this.g, X = g.extras, n = MISSIONS.filter((m) => g.missions.done.has(m.id)).length, y2 = y + 44 + Hud.KEYS.length * 13; this.mid(`${X.percent(n, MISSIONS.length)}% COMPLETE`, y2, '#c03a78', 1, false); this.mid(`MISSIONS ${n}/${MISSIONS.length}   FLAMINGOS ${X.found.size}/50   FARES ${X.fares}`, y2 + 13, INK, 1, false); this.mid('CLICK OR PRESS ESC TO RESUME', y + h - 15, '#6a5c78', 1, false);
+    Hud.KEYS.forEach(([a, b], i) => { drawText(c, a, x + 24, y + 36 + i * 13, '#c03a78'); drawText(c, b, x + 118, y + 36 + i * 13, INK); });
+    const g = this.g, X = g.extras, n = MISSIONS.filter((m) => g.missions.done.has(m.id)).length, y2 = y + 44 + Hud.KEYS.length * 13;
+    this.mid(`${X.percent(n, MISSIONS.length)}% COMPLETE`, y2, '#c03a78', 1, false);
+    this.mid(`MISSIONS ${n}/${MISSIONS.length}   FLAMINGOS ${X.found.size}/50`, y2 + 13, INK, 1, false);
+    this.mid(`FARES ${X.fares}   SEA DELIVERIES ${X.deliveries}`, y2 + 26, INK, 1, false);
+    this.mid('CLICK OR PRESS ESC TO RESUME', y + h - 15, '#6a5c78', 1, false);
   }
   private title() {
     const c = this.c, k = this.w > 640 ? 9 : 6, s = 'KEY LENTO', w = textWidth(s, k), x = (this.w - w) >> 1, y = Math.round(this.h * 0.16);

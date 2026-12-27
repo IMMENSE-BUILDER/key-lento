@@ -28,7 +28,7 @@ const TILL_MINUTES = 10;
 
 /** Everything to do between missions: races, fares, buses, collectibles and the save file. */
 export class Extras {
-  best: Record<string, number> = {}; found = new Set<number>(); fares = 0;
+  best: Record<string, number> = {}; found = new Set<number>(); fares = 0; deliveries = 0;
   readonly races: Race[]; readonly flamingos: { x: number; z: number; mesh: THREE.Mesh }[] = [];
   readonly stops: { name: string; x: number; z: number; key: number }[];
   readonly trades: { name: string; price: number; rate: number; x: number; z: number }[]; readonly dealer: { x: number; z: number; s: number };
@@ -72,17 +72,18 @@ export class Extras {
 
   // ---------- save file ----------
   private load() {
-    let d: { money?: number; done?: string[]; best?: Record<string, number>; found?: number[]; fares?: number; owned?: number[]; till?: number[]; rides?: ModelId[]; ride?: ModelId; ammo?: Game['ammo'] };
+    let d: { money?: number; done?: string[]; best?: Record<string, number>; found?: number[]; fares?: number; deliveries?: number; owned?: number[]; till?: number[]; rides?: ModelId[]; ride?: ModelId; ammo?: Game['ammo'] };
     try { d = JSON.parse(localStorage.getItem(SAVE) ?? 'null'); } catch { return; }
     if (!d || typeof d !== 'object') return;
     this.hasSave = true;
     this.g.money = Number(d.money) || 0; this.g.missions.done = new Set(d.done ?? []); this.best = d.best ?? {}; this.found = new Set((d.found ?? []).filter((i) => i < FLAMINGOS)); this.fares = Number(d.fares) || 0; Object.assign(this.g.ammo, d.ammo);
+    this.deliveries = Number(d.deliveries) || 0;
     this.owned = new Set((d.owned ?? []).filter((i) => i < TRADES.length)); this.till = TRADES.map((_, i) => Number(d.till?.[i]) || 0); this.rides = (d.rides ?? ['hero']).filter((r) => r in SPECS); this.ride = d.ride && d.ride in SPECS ? d.ride : 'hero';
   }
   save() {
     if (this.g.mode === 'title') return;
     const g = this.g;
-    try { localStorage.setItem(SAVE, JSON.stringify({ money: g.money, done: [...g.missions.done], best: this.best, found: [...this.found], fares: this.fares, owned: [...this.owned], till: this.till, rides: this.rides, ride: this.ride, ammo: g.ammo })); } catch { /* Private browsing: play on without saving. */ }
+    try { localStorage.setItem(SAVE, JSON.stringify({ money: g.money, done: [...g.missions.done], best: this.best, found: [...this.found], fares: this.fares, deliveries: this.deliveries, owned: [...this.owned], till: this.till, rides: this.rides, ride: this.ride, ammo: g.ammo })); } catch { /* Private browsing: play on without saving. */ }
   }
   wipe() { try { localStorage.removeItem(SAVE); } catch { /* Nothing stored. */ } location.reload(); }
 

@@ -3,6 +3,7 @@ import { Actor } from './actor';
 import { HERO, Person, STORY, castIndex } from './cast';
 import type { Game } from './game';
 import type { Vehicle } from './vehicle';
+import type { SeaGate } from './marine';
 import type { ModelId } from './models';
 import type { WeaponId } from './weapons';
 import { clearSpot } from './extras';
@@ -28,6 +29,7 @@ type Step =
   | { type: 'wreck'; text: string }
   | { type: 'lose_law'; text: string; stars: number }
   | { type: 'race'; text: string; gates: { x: number; z: number }[] }
+  | { type: 'freight'; text: string; gates: SeaGate[]; limit: number }
   | { type: 'fare'; text: string };
 export interface Mission { id: string; title: string; reward: number; giver?: keyof typeof STORY; side?: boolean; finish?: (m: Missions) => void; steps: Step[]; start?: (m: Missions) => void; cleanup?: (m: Missions) => void }
 
@@ -197,6 +199,7 @@ export class Missions {
     if ((s.type === 'collect' || s.type === 'deliver') && s.time) this.clock = s.time;
     if (s.type === 'collect') this.got.clear();
     if (s.type === 'race') { this.clock = -3; this.gate = 0; }
+    if (s.type === 'freight') { this.clock = s.limit; this.gate = 0; }
     if (s.type === 'lose_law' && this.g.law.stars < s.stars) this.g.law.setStars(s.stars);
     if (s.type === 'fare') { this.rider = false; this.fare = this.g.extras.nextFare(false); }
     if (s.type === 'fight') { const p = this.g.isl.places[s.at]; for (let i = 0; i < s.count; i++) { const q = clearSpot(this.g, p.x, p.z, i, s.count, 4 + (i % 3) * 2), a = new Actor(castIndex(STORY.goon), q.x, q.z, 'npc', 70); a.script = true; a.state = 'stand'; a.yaw = i * 2; a.weapon = s.arms[i % s.arms.length]; a.cool = 0.6 + i * 0.25; this.goons.push(a); } }
@@ -274,6 +277,8 @@ export class Missions {
   /** Where the arrow, blip and ground ring should point. */
   target(): { x: number; z: number; r: number } | null {
     const s = this.cur, g = this.g;
+    if (s?.type === 'freight') return s.gates[this.gate];
+    if (g.marine.occupied) return null;
     if (!this.active) { const l = this.givers.filter((q) => this.open(q.who)).sort((a, b) => g.distTo(a.a.x, a.a.z) - g.distTo(b.a.x, b.a.z)); return l[0] ? { x: l[0].a.x, z: l[0].a.z, r: 0 } : null; }
     if (!s || s.type === 'dialogue') return null;
     if (s.type === 'chase_and_ram') return this.truck ? { x: this.truck.x, z: this.truck.z, r: 0 } : null;
@@ -291,13 +296,15 @@ export class Missions {
   }
   get text(): string {
     const s = this.cur; if (!s || s.type === 'dialogue') return '';
+    if (s.type === 'freight') return this.gate === s.gates.length - 1
+      ? `Stop at ${s.text} pier` : `${s.text}   BUOY ${this.gate + 1}/${s.gates.length - 1}`;
     return s.type === 'aerial_drop' ? `${s.text} with SPACE (${this.parcels} left)`
       : s.type === 'fight' ? `${s.text} (${this.goons.filter((a) => !a.dead).length} left)` : s.type === 'wreck' ? `${s.text} (${this.wrecks.filter((v) => !v.dead).length} left)`
       : s.type === 'collect' && s.at.length > 1 ? `${s.text} (${this.got.size}/${s.at.length})` : s.type === 'race' ? `${s.text}  ${this.gate}/${s.gates.length}`
       : s.type === 'deliver' && this.g.car !== this.truck ? 'Get back in the vehicle' : s.type === 'fare' ? (this.rider ? 'Drive the passenger to the marker and stop' : 'Stop next to the passenger') : s.text;
   }
   /** Seconds for the on-screen clock, or null when nothing is timed. */
-  get time(): number | null { const s = this.cur; return s && (s.type === 'race' || ((s.type === 'collect' || s.type === 'deliver') && s.time)) || s?.type === 'fare' && this.rider ? this.clock : null;
+  get time(): number | null { const s = this.cur; return s && (s.type === 'race' || s.type === 'freight' || ((s.type === 'collect' || s.type === 'deliver') && s.time)) || s?.type === 'fare' && this.rider ? this.clock : null;
   }
   /** The mission's own use for the interact key, if any. */
   prompt(): { text: string; act: () => void } | null {
@@ -345,6 +352,13 @@ export class Missions {
       const was = this.clock; this.clock += dt; if (Math.ceil(-was) !== Math.ceil(-this.clock) && this.clock < 1) g.audio.blip(this.clock > 0 ? 8 : 2);
       if (this.clock < 0) { const v = g.car.body.linvel(); g.car.body.setLinvel({ x: 0, y: v.y, z: 0 }, true); return; }
       const p = s.gates[this.gate]; if (g.distTo(p.x, p.z) < 12) { this.gate++; g.audio.blip(5); if (this.gate >= s.gates.length) this.advance(); }
+    } else if (s.type === 'freight') {
+      if (g.over) return;
+      if ((this.clock -= dt) <= 0) return this.fail('Delivery too late');
+      const p = s.gates[this.gate];
+      if (g.distTo(p.x, p.z) >= p.r) return;
+      if (this.gate < s.gates.length - 1) { this.gate++; g.audio.blip(5); }
+      else if (Math.abs(g.marine.speed) < 3) this.advance();
     } else if (s.type === 'fare') this.drive(dt);
   }
   /** Back to the last boarding step after leaving the plane early. */

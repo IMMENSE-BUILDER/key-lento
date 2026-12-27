@@ -27,6 +27,7 @@ export class Island {
   readonly boxes: BoxCol[] = [];
   readonly trunks: { x: number; z: number; r: number }[] = [];
   readonly spots: Spot[] = [];
+  readonly moorings: { x: number; z: number; yaw: number; halfWidth: number; halfLength: number }[] = [];
   readonly lamps: Lamp[] = [];
   readonly ground: number[] = [];
   readonly map = document.createElement('canvas');
@@ -495,6 +496,7 @@ export class Island {
   }
   boat(s: number, d: number, yaw: number, kind: number) {
     const { g, p } = this.place(s, d, 'S', -1.2);
+    this.moorings.push({ ...p, yaw: yaw + headingAt(s), halfWidth: kind ? 1.5 : 1.05, halfLength: kind ? 4.8 : 3 });
     g.at(p.x, -1.2, p.z, yaw + headingAt(s));
     const hull = this.rng.pick([0xf4efe6, 0xd8e6ea, 0xe8d6b0]), stripe = this.rng.pick([0x23365c, 0xc63a2c, 0x1f8f8a]), L = kind ? 9 : 5.6, W = kind ? 3 : 2.1;
     g.box(0, 0, -L * 0.1, W * 0.75, 0.9, L * 0.8, hull, {}, { w: W, color: 0xc9a476 });

@@ -123,6 +123,13 @@ export const PIERS: { s: number; side: Side; len: number }[] = [
 ];
 const pierBase = (p: { s: number; side: Side }) => (p.side > 0 ? eastShore(p.s) : westShore(p.s)) - p.side * 3;
 for (const p of PIERS) DECKS.push([p.s - 1.7, p.s + 1.7, ...span(pierBase(p), pierBase(p) + p.side * p.len)]);
+
+// West-coast launches share the existing walkable piers on three islands.
+DECKS.push([378, 382, -194, -147], [3008, 3012, -192, -138]);
+export const MARINAS = [380, 1212, 2110, 3010, 3620].map((s, index) => {
+  const end = DECKS.find(([a, b]) => s > a && s < b)![2];
+  return { s, index, name: KEYS[index].name, dock: P(s, end + 1), ...P(s, end - 5), yaw: headingAt(s) - Math.PI / 2 };
+});
 function piers(i: Island, k: Key, big: boolean) {
   for (const p of PIERS) if (p.s > k.s0 && p.s < k.s1) {
     const b = pierBase(p);
@@ -259,6 +266,7 @@ function crane(i: Island, s: number, d: number) {
 }
 function ship(i: Island, s: number, d: number) {
   const { g, p, yaw } = i.place(s, d, 'S', -1.6), H = 0x34506a;
+  i.moorings.push({ ...p, yaw, halfWidth: 8.3, halfLength: 44 });
   g.box(0, 0, -4, 15, 1.4, 78, 0x9c3a34, {}, { none: true }); g.box(0, 1.4, -4, 15, 4, 78, H, {}, { w: 16.5, l: 80, color: 0x8a7f86 });
   g.poly([[-7.5, 0, 35], [7.5, 0, 35], [8.2, 5.4, 36], [0, 6.4, 49]], H); g.poly([[-7.5, 0, 35], [0, 6.4, 49], [-8.2, 5.4, 36]], H); g.poly([[-8.2, 5.4, 36], [8.2, 5.4, 36], [0, 6.4, 49]], 0x8a7f86);
   g.box(0, 5.4, -36, 13, 9, 9, WHITE); g.box(0, 11.2, -36, 13.1, 1.4, 9.1, 0x2f4356); g.box(0, 14.4, -36, 15, 0.5, 11, 0xd8d2cc); g.box(0, 14.9, -38, 3, 4, 3, 0xd8402f);

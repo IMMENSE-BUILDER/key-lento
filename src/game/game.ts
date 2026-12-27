@@ -18,6 +18,7 @@ import { Fleet } from './fleet';
 import { Folk } from './folk';
 import { Input } from './input';
 import { Law } from './law';
+import { Marine } from './marine';
 import { Missions } from './missions';
 import { Physics } from './physics';
 import { Seaplane } from './plane';
@@ -32,6 +33,7 @@ export class Game {
   readonly rng = new Rng((Math.random() * 1e9) | 0);
   readonly input = new Input(); readonly audio = new Audio(); readonly phys = new Physics();
   readonly pipe: Pipeline; readonly isl: Island; readonly dn: DayNight;
+  marine!: Marine;
   fx!: Effects; fleet!: Fleet; folk!: Folk; law!: Law; combat!: Combat; plane!: Seaplane; missions!: Missions; extras!: Extras; hud!: Hud;
   player!: Actor; car: Vehicle | null = null; heroCar: Vehicle | null = null;
   mode: Mode = 'title'; time = 0; money = 1000; hint = ''; carNameT = 0; reloading = 0; markT = 0; markKill = false;
@@ -49,7 +51,7 @@ export class Game {
     this.fx = new Effects(this.pipe.scene, this.phys, this.pipe); this.fleet = new Fleet(this); this.folk = new Folk(this); this.law = new Law(this); this.combat = new Combat(this); this.plane = new Seaplane(this);
     this.people = new SpriteBatch(160, buildPeople(CAST.map((c) => c.look)), true); this.pipe.scene.add(this.people.mesh);
     const b = this.isl.places.brian; this.player = new Actor(castIndex(HERO), b.x + 2.4, b.z + 3.4, 'player', 100); this.player.state = 'stand';
-    this.missions = new Missions(this); this.hud = new Hud(this);
+    this.marine = new Marine(this); this.missions = new Missions(this); this.hud = new Hud(this);
     const h = this.isl.places.heroCar; this.heroCar = this.fleet.spawn('hero', h.x, h.z, h.yaw); this.heroCar.role = 'idle';
     this.fleet.park(); this.fleet.seed(); this.folk.seed(); this.giveAmmo(1); this.extras = new Extras(this);
     if (this.extras.ride !== 'hero') { this.fleet.remove(this.heroCar); this.heroCar = this.fleet.spawn(this.extras.ride, h.x, h.z, h.yaw); this.heroCar.role = 'idle'; }
@@ -65,7 +67,7 @@ export class Game {
   get focusZ() { return this.plane?.occupied ? this.plane.z : this.car ? this.car.z : this.player.z; }
   distTo(x: number, z: number) { return dist2(x, z, this.focusX, this.focusZ); }
   onScreen(x: number, z: number, pad: number) { return Math.abs(x - this.camX) < this.pipe.w / PPM / 2 + pad && Math.abs(z - this.camZ) < this.pipe.h / PPM / 2 * 1.414 + pad + 3; }
-  get arrestable() { return !this.plane.occupied && !this.player.swim && (!this.car || this.car.speed < 1.6); }
+  get arrestable() { return !this.plane.occupied && !this.marine.occupied && !this.player.swim && (!this.car || this.car.speed < 1.6); }
   get playerStill() { return this.still > 0.35; }
   hitMark(kill: boolean) { this.markT = 0.13; this.markKill = kill; }
   giveAmmo(k: number) { for (const w of WEAPON_ORDER) { this.clip[w] = WEAPONS[w].clip; this.ammo[w] = Math.max(this.ammo[w], Math.round(WEAPONS[w].start * k)); } }
@@ -77,6 +79,7 @@ export class Game {
   bustPlayer() { if (this.over) return; if (this.car) this.leaveCar(true); this.player.state = 'cower'; this.player.aiming = false; this.player.vx = this.player.vz = 0; this.over = { kind: 'busted', why: 'THE SHERIFF KEEPS YOUR AMMO AND $150', t: 0 }; this.audio.fail(); }
   private respawn() {
     const o = this.over!, p = this.player, at = this.isl.nearestPlace(o.kind === 'busted' ? 'police' : 'clinic', p.x, p.z)!;
+    if (this.marine.occupied) this.marine.leave();
     this.missions.fail(o.kind === 'busted' ? 'You were arrested' : 'You were killed');
     this.money = Math.max(0, this.money - (o.kind === 'busted' ? 150 : 200));
     if (o.kind === 'busted') for (const w of WEAPON_ORDER) this.ammo[w] = Math.round(this.ammo[w] * 0.3);
@@ -111,10 +114,12 @@ export class Game {
   /** What E would do right now, in priority order. */
   private interactions(): { text: string; act: () => void } | null {
     const p = this.player;
+    if (this.marine.occupied) return this.marine.prompt();
     if (this.plane.occupied) return !this.plane.flying && this.plane.speed < 4 ? { text: 'Leave seaplane', act: () => this.leavePlane() } : null;
     const x = this.extras.prompt(); if (x) return x;
     if (this.car) return { text: '', act: () => this.leaveCar() };
     const m = this.missions.prompt(); if (m) return m;
+    const boat = this.marine.prompt(); if (boat) return boat;
     const v = this.fleet.nearest(p.x, p.z, 2.6), S = this.isl.places, ammo = this.isl.nearestPlace('ammo', p.x, p.z)!, clinic = this.isl.nearestPlace('clinic', p.x, p.z)!;
     if (v) return { text: v.locked ? 'Locked' : v.driver >= 0 ? `Steal ${v.spec.label}` : `Drive ${v.spec.label}`, act: () => this.tryEnter(v) };
     if (dist2(p.x, p.z, ammo.x, ammo.z) < 2.6) return { text: 'Refill all ammo  $150', act: () => { if (this.money < 150) return this.hud.toast('NOT ENOUGH CASH'); this.money -= 150; this.giveAmmo(1.5); this.audio.cash(); } };
@@ -136,6 +141,14 @@ export class Game {
     if (i.press('KeyM')) { this.mode = 'map'; this.mapS = toSD(this.focusX, this.focusZ).s; return; }
     if (i.press('KeyV') && !this.over) { this.mode = 'postcard'; const s = U.uSunDir.value; this.yawView = this.dn.night > 0.9 ? -1.4 : Math.atan2(s.x, s.z); return; }
     if (this.over) return;
+    if (this.marine.occupied) {
+      const q = this.marine.prompt();
+      this.hint = q?.text ?? '';
+      if (q && i.press('KeyE', 'KeyF')) q.act();
+      else if (i.press('KeyR')) this.audio.radioOn = !this.audio.radioOn;
+      else if (i.press('KeyG', 'KeyT')) this.marine.freight(i.press('KeyG') ? -1 : 1);
+      return;
+    }
     const wheel = i.key('Tab', 'KeyQ') && !this.plane.occupied;
     if (this.hud.wheel && !wheel) this.switchTo(WEAPON_ORDER[this.hud.wheelPick]); if (!this.hud.wheel && wheel) this.hud.wheelPick = WEAPON_ORDER.indexOf(p.weapon); this.hud.wheel = wheel;
     WEAPON_ORDER.forEach((w, k) => { if (i.press(`Digit${k + 1}`)) this.switchTo(w); });
@@ -154,7 +167,7 @@ export class Game {
     this.pendingReload = this.reloading > 0;
     if (this.over) { p.vx = damp(p.vx, 0, 6, dt); p.vz = damp(p.vz, 0, 6, dt); return; }
     if (this.entering) { p.vx = p.vz = 0; if ((this.entering.t -= dt) <= 0) { const v = this.entering.v; this.entering = null; if (dist2(v.x, v.z, p.x, p.z) < 6) this.finishEnter(v); } return; }
-    if (this.plane.occupied) return;
+    if (this.plane.occupied || this.marine.occupied) return;
     const a = this.aimPoint(), fire = i.lmb && !this.hud.wheel, w = WEAPONS[p.weapon];
     if (this.car) {
       const c = this.car; c.throttle = -i.y; c.steer = i.x; c.hand = i.key('Space'); c.brake = 0;
@@ -189,7 +202,8 @@ export class Game {
     this.folk.update(dt);
     const p = this.player;
     this.plane.update(dt, this.plane.occupied ? this.input.x : 0, this.plane.occupied ? -this.input.y : 0);
-    if (this.plane.occupied) { p.x = this.plane.x; p.z = this.plane.z; } else if (!this.car) {
+    this.marine.update(dt);
+    if (this.plane.occupied) { p.x = this.plane.x; p.z = this.plane.z; } else if (!this.car && !this.marine.occupied) {
       this.folk.body(p, dt, true);
       const land = isLand(p.x, p.z); if (!land && !p.swim) { this.fx.splash(p.x, p.z, 10); this.audio.splash(); } p.swim = !land; p.y = land ? 0 : -1.1;
     }
@@ -230,9 +244,9 @@ export class Game {
     if (this.mode === 'play') { const k = keyAt(toSD(this.focusX, this.focusZ).s)?.name; if (k && k !== this.area) { if (this.area) this.areaT = 4; this.area = k; } this.areaT = Math.max(0, this.areaT - dt); }
     const pp = this.pipe, vista = this.mode === 'title' || this.mode === 'postcard', p = this.player, L = pp.lights; pp.vista = vista; this.dn.apply(vista); U.uTime.value += this.mode === 'pause' ? 0 : dt;
     if (vista) { this.vistaCamera(); U.uXray.value.w = 0; } else {
-      const c = this.car, v = this.plane.occupied ? { x: Math.sin(this.plane.yaw) * this.plane.speed, z: Math.cos(this.plane.yaw) * this.plane.speed } : c ? { x: c.vx, z: c.vz } : { x: 0, z: 0 };
+      const c = this.car, v = this.marine.occupied ? { x: this.marine.vx, z: this.marine.vz } : this.plane.occupied ? { x: Math.sin(this.plane.yaw) * this.plane.speed, z: Math.cos(this.plane.yaw) * this.plane.speed } : c ? { x: c.vx, z: c.vz } : { x: 0, z: 0 };
       let lx = clamp(v.x * 0.5, -13, 13), lz = clamp(v.z * 0.5, -11, 11);
-      if (!c && !this.plane.occupied && p.weapon !== 'fists' && !this.missions.talking) { const a = this.aimPoint(); lx = clamp((a.x - this.camX) * 0.16, -4, 4); lz = clamp((a.z - this.camZ) * 0.16, -4, 4); }
+      if (!c && !this.plane.occupied && !this.marine.occupied && p.weapon !== 'fists' && !this.missions.talking) { const a = this.aimPoint(); lx = clamp((a.x - this.camX) * 0.16, -4, 4); lz = clamp((a.z - this.camZ) * 0.16, -4, 4); }
       this.leadX = damp(this.leadX, lx, 2.2, dt); this.leadZ = damp(this.leadZ, lz, 2.2, dt);
       const alt = this.plane.occupied ? this.plane.alt : 0;
       this.camX = this.focusX + this.leadX; this.camZ = this.focusZ + this.leadZ + (this.missions.talking ? 4 : 0) - alt * 0.5;
@@ -245,9 +259,16 @@ export class Game {
     if (night > 0.02) for (const l of this.isl.lamps) if (l.k && Math.abs(l.z - cz) < span && Math.abs(l.x - cx) < span && !(l.prop !== undefined && this.isl.props.list[l.prop].broken >= 0)) L.push({ x: l.x, z: l.z, r: l.r, color: l.color, k: l.k * night });
     this.fleet.sync(this.mode === 'pause' || this.mode === 'map' ? 0 : dt, L, night, this.time, vista); for (const l of this.fx.lights) L.unshift({ ...l, k: l.k * (l.t / l.t0) });
     this.people.clear(); for (const a of this.folk.people()) if (vista || this.onScreen(a.x, a.z, 4)) a.draw(this.people); this.people.commit();
-    const t = this.missions.active ? this.missions.target() : null; this.ring.visible = !!t && t.r > 0; if (t) { const k = t.r * (1 + Math.sin(U.uTime.value * 4) * 0.05); this.ring.position.set(t.x, 0, t.z); this.ring.scale.set(k, 1, k); this.ring.rotation.y = U.uTime.value; }
+    const t = this.missions.active ? this.missions.target() : null;
+    this.ring.visible = !!t && t.r > 0;
+    if (t) {
+      const k = t.r * (1 + Math.sin(U.uTime.value * 4) * 0.05);
+      this.ring.position.set(t.x, this.marine.occupied ? -1 : 0, t.z);
+      this.ring.scale.set(k, 1, k); this.ring.rotation.y = U.uTime.value;
+    }
     const c = this.car, tr = this.missions.chaseTruck, jd = tr && tr.driver >= 0 ? clamp(1 - this.distTo(tr.x, tr.z) / 60, 0, 1) : 0;
-    this.audio.update(dt, { rpm: this.plane.occupied ? this.plane.speed / 28 : c ? clamp(((c.speed / c.spec.vmax) * 4) % 1 * 0.5 + (c.speed / c.spec.vmax) * 0.5, 0, 1) : 0, load: this.plane.occupied ? this.plane.throttle : c ? Math.abs(c.throttle) : 0, inCar: !!c, plane: this.plane.occupied, slip: c?.slip ?? 0, siren: this.law.siren, sea: 0.5, night, jingle: jd, quiet: this.mode !== 'play' || this.missions.talking });
+    const boating = this.marine.occupied;
+    this.audio.update(dt, { rpm: boating ? Math.abs(this.marine.speed) / 40 : this.plane.occupied ? this.plane.speed / 28 : c ? clamp(((c.speed / c.spec.vmax) * 4) % 1 * 0.5 + (c.speed / c.spec.vmax) * 0.5, 0, 1) : 0, load: boating ? Math.abs(this.input.y) : this.plane.occupied ? this.plane.throttle : c ? Math.abs(c.throttle) : 0, inCar: !!c || boating, plane: this.plane.occupied, slip: c?.slip ?? 0, siren: this.law.siren, sea: boating ? 1 : 0.5, night, jingle: jd, quiet: this.mode !== 'play' || this.missions.talking });
     pp.render(); this.hud.draw(dt);
     document.body.style.cursor = this.mode === 'play' && !this.missions.talking ? 'none' : 'default';
   }
