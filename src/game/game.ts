@@ -110,7 +110,7 @@ export class Game {
   private interactions(): { text: string; act: () => void } | null {
     const p = this.player;
     if (this.plane.occupied) return !this.plane.flying && this.plane.speed < 4 ? { text: 'Leave seaplane', act: () => this.leavePlane() } : null;
-    if (this.car) return this.missions.active ? null : { text: '', act: () => this.leaveCar() };
+    if (this.car) return { text: '', act: () => this.leaveCar() };
     const m = this.missions.prompt(); if (m) return m;
     const v = this.fleet.nearest(p.x, p.z, 2.6), S = this.isl.places, ammo = this.isl.nearestPlace('ammo', p.x, p.z)!, clinic = this.isl.nearestPlace('clinic', p.x, p.z)!;
     if (v) return { text: v.locked ? 'Locked' : v.driver >= 0 ? `Steal ${v.spec.label}` : `Drive ${v.spec.label}`, act: () => this.tryEnter(v) };
