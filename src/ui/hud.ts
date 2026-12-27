@@ -2,6 +2,7 @@ import { clamp, dist2 } from '../core';
 import { drawText, drawTextO, textWidth } from '../render/font';
 import { portrait } from '../render/people';
 import { WEAPONS, WEAPON_ORDER, WeaponId } from '../game/weapons';
+import { MISSIONS } from '../game/missions';
 import type { Game } from '../game/game';
 import { Island } from '../world/island';
 import { CHAIN_END, KEYS, P as at } from '../world/path';
@@ -40,7 +41,7 @@ export class Hud {
     const c = this.c, g = this.g;
     c.setTransform(1, 0, 0, 1, 0, 0); c.imageSmoothingEnabled = false; c.clearRect(0, 0, this.w, this.h);
     if (g.mode === 'title') return this.title();
-    if (g.mode === 'postcard') { drawTextO(c, 'V: BACK   A/D: LOOK AROUND', 10, this.h - 16, CREAM); this.mid(`KEY LENTO  ${g.dn.label}`, 12, CREAM); return; }
+    if (g.mode === 'postcard') { drawTextO(c, 'V: BACK   A/D: LOOK AROUND', 10, this.h - 16, CREAM); this.mid(`${g.extras.where}  ${g.dn.label}`, 12, CREAM); return; }
     if (g.mode === 'map') return this.bigMap();
     this.toastT -= dt;
     if (!g.missions.talking) this.markers();
@@ -67,6 +68,8 @@ export class Hud {
     const L = g.law, S = ['....k....', '...kyk...', 'kkkkykkkk', 'kyyyyyyyk', '.kyyyyyk.', '.kyykyyk.', '.kyk.kyk.', '.kk...kk.'];
     if (L.stars) for (let i = 0; i < 6; i++) { const on = i < L.stars && !(L.blink && Math.floor(g.time * 5) % 2); S.forEach((r, j) => [...r].forEach((q, n) => { if (q !== '.') { c.fillStyle = q === 'k' ? INK : on ? (L.stars === 6 ? '#ff5a4a' : GOLD) : 'rgba(60,52,76,.75)'; c.fillRect(R - 78 + i * 13 + n, 44 + j, 1, 1); } })); }
     drawTextO(c, g.dn.label, 9, 9, CREAM);
+    const tm = g.missions.time; if (tm !== null) this.mid(tm < 0 ? String(Math.ceil(-tm)) : `${Math.floor(tm / 60)}:${(tm % 60).toFixed(1).padStart(4, '0')}`, 34, g.missions.cur?.type !== 'race' && tm < 15 ? '#f0524a' : GOLD, 2);
+    if (g.car?.spec.id === 'taxi' && !g.missions.active) this.mid('T: START TAXI SHIFT', this.h - 30, CREAM);
     if (g.areaT > 0) this.mid(g.area, this.h - 74, '#fff3d0', 3);
     if (g.missions.carrying) drawTextO(c, `CARRYING: ${g.missions.carrying.toUpperCase()}`, 9, 21, '#fff');
     if (g.car && g.carNameT > 0) { const s = g.car.spec.label; drawTextO(c, s, this.w - 9 - textWidth(s, 2), this.h - 24, CREAM, 2); }
@@ -89,6 +92,7 @@ export class Hud {
     for (const k2 of ['ammo', 'clinic', 'home']) { const p = g.isl.nearestPlace(k2, g.focusX, g.focusZ); if (p) blip(p.x, p.z, k2 === 'ammo' ? '#f08a3a' : k2 === 'clinic' ? '#fff' : '#7fd06a', 2); }
     for (const u of g.law.units) blip(u.v.x, u.v.z, Math.floor(g.time * 6) % 2 ? '#ff4a4a' : '#4a7aff', 3); for (const o of g.law.officers) if (!o.dead) blip(o.x, o.z, '#6a9aff', 2);
     if (g.heroCar && g.heroCar !== g.car && !g.heroCar.dead) blip(g.heroCar.x, g.heroCar.z, '#f59a1f', 3);
+    if (!g.missions.active) { for (const q of g.missions.givers) if (g.missions.open(q.who)) blip(q.a.x, q.a.z, GOLD, 3); for (const r of g.extras.races) blip(r.start.x, r.start.z, '#c9a0ff', 3); } for (const s of g.extras.stops) blip(s.x, s.z, '#7fe0d8', 2);
     const t = g.missions.target(); if (t) blip(t.x, t.z, g.missions.active ? PINK : GOLD, 4, true);
     const a = g.car?.yaw ?? (g.plane.occupied ? g.plane.yaw : g.player.aiming ? g.player.aimYaw : g.player.yaw);
     for (let i = 5; i >= -3; i--) { const w = i > 3 ? 0 : i > 1 ? 1 : i > -1 ? 2 : i === -1 ? 3 : 0; for (let j = -w - 1; j <= w + 1; j++) { const inn = Math.abs(j) <= w && i < 5 && i > -3; c.fillStyle = inn ? '#fff' : INK; c.fillRect(Math.round(cx + Math.sin(a) * i + Math.cos(a) * j), Math.round(cy + Math.cos(a) * i - Math.sin(a) * j), 1, 1); } }
@@ -140,7 +144,7 @@ export class Hud {
     const ov = (this.h - 34) / (at(CHAIN_END, 0).z + 480), O = Math.round((at(CHAIN_END, 170).x + 500) * ov) + 8, f = at(g.mapS, 0), k = 0.42, ox = Math.round(O + (this.w - O) / 2 - Island.mapX(f.x) * k), oy = Math.round(this.h / 2 - Island.mapZ(f.z) * k), q = (x: number, z: number): [number, number] => [Math.round(ox + Island.mapX(x) * k), Math.round(oy + Island.mapZ(z) * k)];
     c.drawImage(m, ox, oy, m.width * k, m.height * k);
     const dot = (x: number, z: number, col: string, s: string, left = false) => { const [a, b] = q(x, z); c.fillStyle = INK; c.fillRect(a - 3, b - 3, 7, 7); c.fillStyle = col; c.fillRect(a - 2, b - 2, 5, 5); if (s) drawTextO(c, s, left ? a - 7 - textWidth(s) : a + 7, b - 3, CREAM); };
-    const P = g.isl.places; dot(P.brian.x, P.brian.z, GOLD, 'BRIAN'); for (const n in P) { const [t, id] = [n.split(':')[0], P[n]]; if (t === 'ammo') dot(id.x, id.z, '#f08a3a', 'AMMO'); if (t === 'clinic') dot(id.x, id.z, '#fff', 'CLINIC'); if (t === 'police') dot(id.x, id.z, '#5a92f0', 'POLICE'); } dot(P.home.x, P.home.z, '#7fd06a', 'HOME'); dot(P.lighthouse.x, P.lighthouse.z, RED, 'LIGHTHOUSE'); dot(P.planeDock.x, P.planeDock.z, '#7fe0d8', 'SEAPLANE', true); dot(P.pickup.x, P.pickup.z, '#e0a0d0', 'TRAILER PARK'); dot(P.drop.x, P.drop.z, RED, 'BEACH');
+    const P = g.isl.places; for (const v of g.missions.givers) dot(v.a.x, v.a.z, g.missions.open(v.who) ? GOLD : '#8a8794', v.who.toUpperCase()); for (const r of g.extras.races) dot(r.start.x, r.start.z, '#c9a0ff', 'RACE'); for (const s of g.extras.stops) dot(s.x, s.z, '#7fe0d8', 'BUS'); for (const n in P) { const [t, id] = [n.split(':')[0], P[n]]; if (t === 'ammo') dot(id.x, id.z, '#f08a3a', 'AMMO'); if (t === 'clinic') dot(id.x, id.z, '#fff', 'CLINIC'); if (t === 'police') dot(id.x, id.z, '#5a92f0', 'POLICE'); } dot(P.home.x, P.home.z, '#7fd06a', 'HOME'); dot(P.lighthouse.x, P.lighthouse.z, RED, 'LIGHTHOUSE'); dot(P.planeDock.x, P.planeDock.z, '#7fe0d8', 'SEAPLANE', true); dot(P.pickup.x, P.pickup.z, '#e0a0d0', 'TRAILER PARK'); dot(P.drop.x, P.drop.z, RED, 'BEACH');
     if (g.heroCar && !g.heroCar.dead) dot(g.heroCar.x, g.heroCar.z, '#f59a1f', ''); const t = g.missions.target(); if (t && g.missions.active) dot(t.x, t.z, PINK, 'OBJECTIVE'); if (Math.floor(performance.now() / 250) % 2) dot(g.focusX, g.focusZ, '#fff', 'YOU');
     for (const n of KEYS.slice(1)) { const [a, b] = q(at((n.s0 + n.s1) / 2, -n.west - 60).x, at((n.s0 + n.s1) / 2, 0).z); drawTextO(c, n.name, Math.max(O + 6, a - textWidth(n.name, 2)), b, '#fff3d0', 2); }
     // Whole chain down the left, with the part on show outlined.
@@ -149,16 +153,17 @@ export class Hud {
     for (const n of KEYS) drawTextO(c, n.name, 6, Math.round(my(at(n.s0, 0).z)) + 4, CREAM); c.fillStyle = PINK; c.fillRect(Math.round(4 + Island.mapX(g.focusX) * ov) - 2, Math.round(my(g.focusZ)) - 2, 5, 5);
     this.mid('W/S: SCROLL   M: CLOSE', this.h - 16, CREAM);
   }
-  private static KEYS = [['WASD', 'WALK / DRIVE / FLY'], ['SHIFT', 'SPRINT'], ['MOUSE', 'AIM AND SHOOT / PUNCH'], ['E OR F', 'ENTER, EXIT, INTERACT'], ['TAB OR Q', 'WEAPON WHEEL (HOLD)'], ['1-5, WHEEL', 'QUICK SWITCH'], ['R', 'RELOAD / CAR RADIO'], ['SPACE', 'HANDBRAKE / DROP CARGO'], ['H', 'HORN'], ['M', 'MAP'], ['V', 'POSTCARD VIEW'], ['N', 'MUTE'], ['ESC OR P', 'PAUSE']];
+  private static KEYS = [['WASD', 'WALK / DRIVE / FLY'], ['SHIFT', 'SPRINT'], ['MOUSE', 'AIM AND SHOOT / PUNCH'], ['E OR F', 'ENTER, EXIT, INTERACT'], ['TAB OR Q', 'WEAPON WHEEL (HOLD)'], ['1-5, WHEEL', 'QUICK SWITCH'], ['R', 'RELOAD / CAR RADIO'], ['SPACE', 'HANDBRAKE / DROP CARGO'], ['H / T', 'HORN / START TAXI SHIFT'], ['M', 'MAP'], ['V', 'POSTCARD VIEW'], ['N', 'MUTE'], ['ESC OR P', 'PAUSE']];
   private pause() {
-    const c = this.c, w = 330, h = 40 + Hud.KEYS.length * 13 + 22, x = (this.w - w) >> 1, y = (this.h - h) >> 1; c.fillStyle = 'rgba(20,16,30,.6)'; c.fillRect(0, 0, this.w, this.h); this.box(x, y, w, h); this.mid('PAUSED', y + 10, INK, 2, false);
-    Hud.KEYS.forEach(([a, b], i) => { drawText(c, a, x + 24, y + 36 + i * 13, '#c03a78'); drawText(c, b, x + 118, y + 36 + i * 13, INK); }); this.mid('CLICK OR PRESS ESC TO RESUME', y + h - 15, '#6a5c78', 1, false);
+    const c = this.c, w = 330, h = 40 + Hud.KEYS.length * 13 + 66, x = (this.w - w) >> 1, y = (this.h - h) >> 1; c.fillStyle = 'rgba(20,16,30,.6)'; c.fillRect(0, 0, this.w, this.h); this.box(x, y, w, h); this.mid('PAUSED', y + 10, INK, 2, false);
+    Hud.KEYS.forEach(([a, b], i) => { drawText(c, a, x + 24, y + 36 + i * 13, '#c03a78'); drawText(c, b, x + 118, y + 36 + i * 13, INK); }); const g = this.g, X = g.extras, n = MISSIONS.filter((m) => g.missions.done.has(m.id)).length, y2 = y + 44 + Hud.KEYS.length * 13; this.mid(`${X.percent(n, MISSIONS.length)}% COMPLETE`, y2, '#c03a78', 1, false); this.mid(`MISSIONS ${n}/${MISSIONS.length}   FLAMINGOS ${X.found.size}/50   FARES ${X.fares}`, y2 + 13, INK, 1, false); this.mid('CLICK OR PRESS ESC TO RESUME', y + h - 15, '#6a5c78', 1, false);
   }
   private title() {
     const c = this.c, k = this.w > 640 ? 9 : 6, s = 'KEY LENTO', w = textWidth(s, k), x = (this.w - w) >> 1, y = Math.round(this.h * 0.16);
     drawText(c, s, x + k, y + k, '#7a2a5e', k); drawTextO(c, s, x, y, '#fff3d0', k, INK); c.save(); c.beginPath(); c.rect(0, y + k * 4, this.w, k * 4); c.clip(); drawText(c, s, x, y, '#ffb84a', k); c.restore(); c.save(); c.beginPath(); c.rect(0, y + k * 5, this.w, k * 3); c.clip(); drawText(c, s, x, y, '#ff6f7d', k); c.restore();
-    this.mid('A SMALL ISLAND WITH A LARGE CRIME PROBLEM', y + k * 9 + 4, CREAM);
+    this.mid('FIVE SMALL ISLANDS WITH A LARGE CRIME PROBLEM', y + k * 9 + 4, CREAM);
     if (Math.floor(performance.now() / 500) % 3) this.mid('CLICK OR PRESS ENTER', this.h - 74, '#fff', 2);
+    if (this.g.extras?.hasSave) this.mid('PROGRESS SAVED   BACKSPACE: ERASE AND START OVER', this.h - 54, '#ffd9a0');
     this.mid('WASD MOVE   MOUSE AIM   E ENTER / TALK   TAB WEAPONS   ESC ALL CONTROLS', this.h - 40, CREAM);
   }
 }

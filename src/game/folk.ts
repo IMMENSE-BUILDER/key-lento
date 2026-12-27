@@ -14,7 +14,7 @@ export class Folk {
   private t = 0;
   constructor(private g: Game) {}
 
-  *people(): Generator<Actor> { yield* this.npcs; yield* this.story; yield* this.g.law.officers; yield this.g.player; }
+  *people(): Generator<Actor> { yield* this.npcs; yield* this.story; yield* this.g.missions?.goons ?? []; yield* this.g.law.officers; yield this.g.player; }
 
   spawn(x: number, z: number, cast = castIndex(this.g.rng.pick(TOWNSPEOPLE))): Actor {
     const a = new Actor(cast, x, z, 'npc'); a.pace = this.g.rng.range(1.25, 1.85);
@@ -63,6 +63,7 @@ export class Folk {
       a.state = 'down'; a.dead = true; a.downT = 0; a.hidden = false;
       if (byPlayer) { g.law.crime(a.kind === 'cop' ? 'killCop' : 'kill', a.x, a.z, a); g.drop(a.x, a.z, a.kind === 'cop' ? 'ammo' : 'cash'); }
     }
+ if (a.dead && g.missions.goons.includes(a)) g.hud.toast(`${g.missions.goons.filter((q) => !q.dead).length} LEFT`);
     this.scare(a.x, a.z, how === 'punch' ? 12 : 28);
     if (a.kind === 'npc' && !a.dead) { a.state = 'flee'; a.timer = 9; a.node = -1; a.fearX = byPlayer ? g.player.x : a.x; a.fearZ = byPlayer ? g.player.z : a.z; }
   }

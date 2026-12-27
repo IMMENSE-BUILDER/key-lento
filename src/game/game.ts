@@ -13,6 +13,7 @@ import { Audio } from './audio';
 import { CAST, HERO, castIndex } from './cast';
 import { Combat } from './combat';
 import { Effects } from './effects';
+import { Extras } from './extras';
 import { Fleet } from './fleet';
 import { Folk } from './folk';
 import { Input } from './input';
@@ -31,7 +32,7 @@ export class Game {
   readonly rng = new Rng((Math.random() * 1e9) | 0);
   readonly input = new Input(); readonly audio = new Audio(); readonly phys = new Physics();
   readonly pipe: Pipeline; readonly isl: Island; readonly dn: DayNight;
-  fx!: Effects; fleet!: Fleet; folk!: Folk; law!: Law; combat!: Combat; plane!: Seaplane; missions!: Missions; hud!: Hud;
+  fx!: Effects; fleet!: Fleet; folk!: Folk; law!: Law; combat!: Combat; plane!: Seaplane; missions!: Missions; extras!: Extras; hud!: Hud;
   player!: Actor; car: Vehicle | null = null; heroCar: Vehicle | null = null;
   mode: Mode = 'title'; time = 0; money = 1000; hint = ''; carNameT = 0; reloading = 0; markT = 0; markKill = false;
   clip = { fists: 0, pistol: 0, smg: 0, shotgun: 0, rifle: 0 } as Record<WeaponId, number>; ammo = { ...this.clip };
@@ -50,7 +51,7 @@ export class Game {
     const b = this.isl.places.brian; this.player = new Actor(castIndex(HERO), b.x + 2.4, b.z + 3.4, 'player', 100); this.player.state = 'stand';
     this.missions = new Missions(this); this.hud = new Hud(this);
     const h = this.isl.places.heroCar; this.heroCar = this.fleet.spawn('hero', h.x, h.z, h.yaw); this.heroCar.role = 'idle';
-    this.fleet.park(); this.fleet.seed(); this.folk.seed(); this.giveAmmo(1);
+    this.fleet.park(); this.fleet.seed(); this.folk.seed(); this.giveAmmo(1); this.extras = new Extras(this);
     const g = (f: (q: Geo) => void) => { const q = new Geo(); q.at(0, 0, 0); f(q); return q.build(); };
     this.dropGeo = { cash: g((q) => { q.box(0, 0.25, 0, 0.7, 0.3, 0.45, 0x7fd06a); q.box(0, 0.25, 0, 0.2, 0.32, 0.47, 0xf6efe1); }), ammo: g((q) => { q.box(0, 0.2, 0, 0.7, 0.45, 0.5, 0x5a6a4a); q.box(0, 0.36, 0, 0.72, 0.12, 0.52, 0xf6cf4e); }) };
     this.ring = new THREE.Mesh(g((q) => { for (let i = 0; i < 20; i++) { if (i % 5 === 4) continue; const p = (j: number, r: number): [number, number, number] => [Math.sin((j / 20) * 6.2832) * r, 0.16, Math.cos((j / 20) * 6.2832) * r]; q.poly([p(i, 1), p(i + 1, 1), p(i + 1, 0.86), p(i, 0.86)], 0xf25a9c, { emis: 1.55, id: 0 }); } }), this.mat);
@@ -110,6 +111,7 @@ export class Game {
   private interactions(): { text: string; act: () => void } | null {
     const p = this.player;
     if (this.plane.occupied) return !this.plane.flying && this.plane.speed < 4 ? { text: 'Leave seaplane', act: () => this.leavePlane() } : null;
+    const x = this.extras.prompt(); if (x) return x;
     if (this.car) return { text: '', act: () => this.leaveCar() };
     const m = this.missions.prompt(); if (m) return m;
     const v = this.fleet.nearest(p.x, p.z, 2.6), S = this.isl.places, ammo = this.isl.nearestPlace('ammo', p.x, p.z)!, clinic = this.isl.nearestPlace('clinic', p.x, p.z)!;
@@ -138,6 +140,7 @@ export class Game {
     WEAPON_ORDER.forEach((w, k) => { if (i.press(`Digit${k + 1}`)) this.switchTo(w); });
     if (i.wheel && !wheel) this.switchTo(WEAPON_ORDER[(WEAPON_ORDER.indexOf(p.weapon) + Math.sign(i.wheel) + 5) % 5]);
     if (i.press('KeyR')) { if (this.car) { this.audio.radioOn = !this.audio.radioOn; this.hud.toast(this.audio.radioOn ? 'RADIO ON' : 'RADIO OFF'); } else this.reload(); }
+    if (i.press('KeyT') && this.car?.spec.id === 'taxi' && !this.over) { if (!this.missions.active) this.missions.start(this.extras.shift()); else if (this.missions.active.id === 'taxi') this.missions.fail('You clocked off'); }
     if (i.press('KeyH') && this.car) this.audio.horn();
     if (i.press('Space') && this.plane.occupied && this.missions.cur?.type === 'aerial_drop' && this.missions.parcels > 0) { this.missions.parcels--; this.plane.drop(); }
     const q = this.entering ? null : this.interactions(); this.hint = q?.text ?? ''; if (q && i.press('KeyE', 'KeyF')) q.act();
@@ -170,13 +173,15 @@ export class Game {
     if (!this.clip[w]) { if (this.ammo[w]) this.reload(); else { this.audio.click(); p.cool = 0.3; } return; }
     this.clip[w]--; p.cool = this.combat.fire(p, yaw, w, true, from); if (!this.clip[w]) this.reload();
   }
+  /** Move the player on foot and refill the streets around them. */
+  relocate(x: number, z: number) { const p = this.player; p.x = x; p.z = z; p.vx = p.vz = 0; this.folk.npcs.length = 0; this.camX = x; this.camZ = z; this.fleet.park(); this.fleet.seed(); this.folk.seed(); }
   drop(x: number, z: number, kind: Drop['kind']) { const m = new THREE.Mesh(this.dropGeo[kind], this.mat); m.position.set(x, 0, z); this.pipe.scene.add(m); this.drops.push({ x, z, kind, mesh: m, t: 40 }); }
 
   // ---------- simulation ----------
   private fixed(dt: number) {
     this.time += dt; this.dn.advance(dt);
     this.control(dt);
-    this.fleet.manage(dt); this.fleet.control(dt); this.law.update(dt); this.missions.update(dt);
+    this.fleet.manage(dt); this.fleet.control(dt); this.law.update(dt); this.missions.update(dt); this.extras.update(dt);
     this.fleet.step(dt); this.phys.world.step(); this.fleet.after(dt);
     this.folk.update(dt);
     const p = this.player;
@@ -199,7 +204,7 @@ export class Game {
   private start() { this.mode = 'play'; this.dn.hour = 9.5; this.pipe.vista = false; this.audio.start(); this.audio.blip(4); this.camX = this.focusX; this.camZ = this.focusZ; }
   frame(dt: number) {
     const i = this.input; dt = Math.min(Math.max(dt, 0), 0.1);
-    if (this.mode === 'title') { this.titleT += dt; this.dn.hour += dt * 0.012; if (i.clicked || i.press('Enter', 'Space')) this.start(); }
+    if (this.mode === 'title') { this.titleT += dt; this.dn.hour += dt * 0.012; if (i.press('Backspace') && this.extras.hasSave) this.extras.wipe(); else if (i.clicked || i.press('Enter', 'Space')) this.start(); }
     else if (this.mode === 'pause') { if (i.press('Escape', 'KeyP') || i.clicked) this.mode = 'play'; }
     else if (this.mode === 'map') { this.mapS = clamp(this.mapS + i.y * dt * 900, 200, CHAIN_END - 200); if (i.press('KeyM', 'Escape')) this.mode = 'play'; }
     else if (this.mode === 'postcard') { this.yawView -= i.x * dt * 0.9; if (i.press('KeyV', 'Escape')) this.mode = 'play'; }
@@ -238,7 +243,7 @@ export class Game {
     this.fleet.sync(this.mode === 'pause' || this.mode === 'map' ? 0 : dt, L, night, this.time, vista); for (const l of this.fx.lights) L.unshift({ ...l, k: l.k * (l.t / l.t0) });
     this.people.clear(); for (const a of this.folk.people()) if (vista || this.onScreen(a.x, a.z, 4)) a.draw(this.people); this.people.commit();
     const t = this.missions.active ? this.missions.target() : null; this.ring.visible = !!t && t.r > 0; if (t) { const k = t.r * (1 + Math.sin(U.uTime.value * 4) * 0.05); this.ring.position.set(t.x, 0, t.z); this.ring.scale.set(k, 1, k); this.ring.rotation.y = U.uTime.value; }
-    const c = this.car, tr = this.missions.truck, jd = tr && tr.driver >= 0 ? clamp(1 - this.distTo(tr.x, tr.z) / 60, 0, 1) : 0;
+    const c = this.car, tr = this.missions.chaseTruck, jd = tr && tr.driver >= 0 ? clamp(1 - this.distTo(tr.x, tr.z) / 60, 0, 1) : 0;
     this.audio.update(dt, { rpm: this.plane.occupied ? this.plane.speed / 28 : c ? clamp(((c.speed / c.spec.vmax) * 4) % 1 * 0.5 + (c.speed / c.spec.vmax) * 0.5, 0, 1) : 0, load: this.plane.occupied ? this.plane.throttle : c ? Math.abs(c.throttle) : 0, inCar: !!c, plane: this.plane.occupied, slip: c?.slip ?? 0, siren: this.law.siren, sea: 0.5, night, jingle: jd, quiet: this.mode !== 'play' || this.missions.talking });
     pp.render(); this.hud.draw(dt);
     document.body.style.cursor = this.mode === 'play' && !this.missions.talking ? 'none' : 'default';

@@ -144,7 +144,7 @@ export class Fleet {
       const i = v.impact(); v.lastImpact = i.dv; v.hitByPlayer = Math.max(0, v.hitByPlayer - dt);
       if (i.dv > 1.4) hits.push({ v, ...i });
     }
-    const player = g.car && hits.find((h) => h.v === g.car), ram = !!g.missions.truck && hits.some((h) => h.v === g.missions.truck);
+    const player = g.car && hits.find((h) => h.v === g.car), ram = !!g.missions.chaseTruck && hits.some((h) => h.v === g.missions.chaseTruck);
     for (const h of hits) {
       const { v, dv } = h, near = g.distTo(v.x, v.z);
       const touched = !!player && v !== g.car && dist2(v.x, v.z, g.car!.x, g.car!.z) < 8;
@@ -235,7 +235,7 @@ export class Fleet {
       const t = this.list.filter((v) => v.role === 'traffic');
       if (this.trafficOn && t.length < TRAFFIC) this.spawnTraffic(34, 100);
       for (const v of t) if (g.distTo(v.x, v.z) > 118 || (v.blocked > 9 && !g.onScreen(v.x, v.z, 4))) this.remove(v);
-      for (const v of [...this.list]) if ((v.role === 'idle' || (v.role === 'parked' && v.spot < 0)) && v !== g.car && v !== g.heroCar && g.distTo(v.x, v.z) > 125) this.remove(v);
+      for (const v of [...this.list]) if ((v.role === 'idle' || (v.role === 'parked' && v.spot < 0)) && v !== g.car && v !== g.heroCar && !g.missions.keeps(v) && g.distTo(v.x, v.z) > 125) this.remove(v);
     }
     if ((this.houseT -= dt) <= 0) {
       this.houseT = 0.15; this.tidyT++;

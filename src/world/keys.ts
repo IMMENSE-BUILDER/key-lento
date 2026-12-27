@@ -14,7 +14,15 @@ export function buildLand(i: Island) {
   for (const b of BRIDGES) bridge(i, b);
   for (const k of KEYS.slice(1)) ground(i, k);
 }
+/** Mission spots, kept clear of trees. Road-space position, then heading relative to the highway. */
+const POSTS: Record<string, [number, number, number]> = {
+  marisol: [1306, -17.6, Math.PI / 2], exotic: [1570, 39.7, 0], sombraDrop: [1182, -153, 0], debt: [1570, -40, 0],
+  ray: [2470, 30, -Math.PI / 2], crate0: [2070, -78, 0], crate1: [2110, 78, 0], crate2: [2222, -78, 0], crate3: [2370, 78, 0], crate4: [2424, -78, 0], still0: [2050, -77, 0], still1: [2228, 77, 0], still2: [2384, -77, 0],
+  olga: [2810, -126, Math.PI / 2], yard: [2870, -98, 0], truckLoad: [2870, -92, Math.PI / 2], haulEnd: [3644, -147, 0],
+  sterling: [3606, -147, Math.PI / 2], dockD: [3590, -228, 0], planeD: [3590, -243, -Math.PI / 2], golf: [3631.5, 92, 0], strip: [3120, 94, 0], beacon: [4078, 38, 0],
+};
 export function buildKeys(i: Island) {
+  for (const n in POSTS) { const [s, d, t] = POSTS[n]; i.places[n] = { ...P(s, d), yaw: headingAt(s) + t }; if (s > 1900 || d < -140) i.reserve(s - 3.5, s + 3.5, d - 3.5, d + 3.5); }
   for (const k of KEYS.slice(1)) {
     ({ sombra, mangrove, cargo, dorada } as Record<string, (i: Island, k: Key) => void>)[k.id](i, k);
     street(i, k);

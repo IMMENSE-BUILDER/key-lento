@@ -12,6 +12,11 @@ export const STORY = {
   brian: p('Brian', 'large', 0, 0x2f9aa0, 'short', 0xc9b48a, 'short', 0x7a5236, 'beard', 0xb9b2aa, 'cap', 0x23365c, true, 0xf6e6b4),
   dale: p('Dale', 'male', 0, 0xf7f0e2, 'none', 0xe58f3a, 'short', 0xf7f0e2, 'mohawk', 0xe0b04a, 'none', 0, true),
   roxanne: p('Roxanne', 'female', 1, 0xe2508a, 'none', 0x4d6fae, 'short', 0xf7f0e2, 'bun', 0xb0502c, 'none', 0, true),
+  marisol: p('Marisol', 'female', 2, 0x3a2a52, 'long', 0x1d1a24, 'long', 0xe2508a, 'long', 0x1d1a24, 'none', 0, true),
+  ray: p('Gator Ray', 'large', 1, 0x5a6a3a, 'none', 0x4a4456, 'long', 0x3a2a24, 'beard', 0x8a4a24, 'straw', 0xc9a45a),
+  olga: p('Olga', 'large', 0, 0xf08434, 'long', 0x23365c, 'long', 0x1d1a24, 'bun', 0xf0d890, 'beanie', 0x23365c),
+  sterling: p('Sterling', 'male', 0, 0xf7f0e2, 'long', 0xf7f0e2, 'long', 0x7a5236, 'short', 0xd8d4d0, 'none', 0, true, 0xf6cf4e),
+  goon: p('Hired Muscle', 'large', 1, 0x2b2735, 'none', 0x4a4456, 'long', 0x1d1a24, 'buzz', 0x1d1a24, 'none', 0, true),
 };
 export const LAW = {
   cop: p('Deputy', 'male', 1, 0x9aa88a, 'short', 0x3c4a3c, 'long', 0x1d1a24, 'buzz', 0x3a2a24, 'police', 0x3c4a3c, true),

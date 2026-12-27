@@ -35,7 +35,7 @@ export class Seaplane {
     g.pipe.scene.add(this.group);
     this.reset();
   }
-  reset() { const p = this.g.isl.places.plane; this.x = p.x; this.z = p.z; this.yaw = p.yaw; this.alt = 0; this.speed = 0; this.throttle = 0; this.occupied = false; this.bank = this.pitch = 0; }
+  reset(at = 'plane') { const p = this.g.isl.places[at]; this.x = p.x; this.z = p.z; this.yaw = p.yaw; this.alt = 0; this.speed = 0; this.throttle = 0; this.occupied = false; this.bank = this.pitch = 0; }
   get flying() { return this.alt > 1; }
 
   update(dt: number, steer: number, gas: number) {
