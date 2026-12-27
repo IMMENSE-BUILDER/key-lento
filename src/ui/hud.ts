@@ -70,7 +70,7 @@ export class Hud {
     if (g.car && g.carNameT > 0) { const s = g.car.spec.label; drawTextO(c, s, this.w - 9 - textWidth(s, 2), this.h - 24, CREAM, 2); }
     if (g.car) { const q = clamp(g.car.health / g.car.spec.health, 0, 1); this.box(R - 78, this.h - 36, 78, 4, INK); c.fillStyle = q < 0.42 ? '#f08a3a' : '#c8d2dc'; c.fillRect(R - 78, this.h - 36, 78 * q, 4); }
     if (g.plane.occupied) { const p = g.plane; drawTextO(c, `ALT ${Math.round(p.alt * 6)}ft  SPD ${Math.round(p.speed * 2.2)}`, R - 122, this.h - 20, CREAM); this.box(R - 78, this.h - 36, 78, 4, INK); c.fillStyle = GOLD; c.fillRect(R - 78, this.h - 36, 78 * p.throttle, 4); }
-    const t = g.missions; if (t.cur?.type === 'chase_and_ram') { const q = t.resist / 100, w2 = 160, x = (this.w - w2) >> 1; this.box(x, 32, w2, 7, INK); c.fillStyle = PINK; c.fillRect(x, 32, w2 * q, 7); drawTextO(c, "DALE'S NERVE", x + 44, 43, CREAM); }
+    const t = g.missions; if (t.cur?.type === 'chase_and_ram') { const q = t.resist / 100, w2 = 160, x = (this.w - w2) >> 1; this.box(x, 44, w2, 7, INK); c.fillStyle = PINK; c.fillRect(x, 44, w2 * q, 7); drawTextO(c, "DALE'S NERVE", x + 44, 55, CREAM); }
   }
   private objective() {
     const s = this.g.missions.text; if (!s) return;
@@ -137,8 +137,8 @@ export class Hud {
     const c = this.c, g = this.g, m = g.isl.map; c.fillStyle = '#2f9f98'; c.fillRect(0, 0, this.w, this.h);
     const k = Math.min(this.w / m.width, (this.h - 20) / m.height) * 1.08, ox = (this.w - m.width * k) / 2, oy = (this.h - m.height * k) / 2, q = (x: number, z: number): [number, number] => [Math.round(ox + Island.mapX(x) * k), Math.round(oy + Island.mapZ(z) * k)];
     c.drawImage(m, ox, oy, m.width * k, m.height * k);
-    const dot = (x: number, z: number, col: string, s: string) => { const [a, b] = q(x, z); c.fillStyle = INK; c.fillRect(a - 3, b - 3, 7, 7); c.fillStyle = col; c.fillRect(a - 2, b - 2, 5, 5); if (s) drawTextO(c, s, a + 7, b - 3, CREAM); };
-    const P = g.isl.places; dot(P.brian.x, P.brian.z, GOLD, 'BRIAN'); dot(P.ammo.x, P.ammo.z, '#f08a3a', 'BAIT & AMMO'); dot(P.clinic.x, P.clinic.z, '#fff', 'CLINIC'); dot(P.home.x, P.home.z, '#7fd06a', 'HOME'); dot(P.police.x, P.police.z, '#5a92f0', 'SHERIFF'); dot(P.planeDock.x, P.planeDock.z, '#7fe0d8', 'SEAPLANE'); dot(P.pickup.x, P.pickup.z, '#e0a0d0', 'TRAILER PARK'); dot(P.drop.x, P.drop.z, RED, 'BEACH');
+    const dot = (x: number, z: number, col: string, s: string, left = false) => { const [a, b] = q(x, z); c.fillStyle = INK; c.fillRect(a - 3, b - 3, 7, 7); c.fillStyle = col; c.fillRect(a - 2, b - 2, 5, 5); if (s) drawTextO(c, s, left ? a - 7 - textWidth(s) : a + 7, b - 3, CREAM); };
+    const P = g.isl.places; dot(P.brian.x, P.brian.z, GOLD, 'BRIAN'); dot(P.ammo.x, P.ammo.z, '#f08a3a', 'BAIT & AMMO'); dot(P.clinic.x, P.clinic.z, '#fff', 'CLINIC'); dot(P.home.x, P.home.z, '#7fd06a', 'HOME'); dot(P.police.x, P.police.z, '#5a92f0', 'SHERIFF'); dot(P.planeDock.x, P.planeDock.z, '#7fe0d8', 'SEAPLANE', true); dot(P.pickup.x, P.pickup.z, '#e0a0d0', 'TRAILER PARK'); dot(P.drop.x, P.drop.z, RED, 'BEACH');
     if (g.heroCar && !g.heroCar.dead) dot(g.heroCar.x, g.heroCar.z, '#f59a1f', ''); const t = g.missions.target(); if (t && g.missions.active) dot(t.x, t.z, PINK, 'OBJECTIVE'); if (Math.floor(performance.now() / 250) % 2) dot(g.focusX, g.focusZ, '#fff', 'YOU');
     this.mid('KEY LENTO', 10, CREAM, 3); this.mid('M: CLOSE', this.h - 16, CREAM);
   }

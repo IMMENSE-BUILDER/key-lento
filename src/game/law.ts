@@ -6,7 +6,7 @@ import type { Vehicle } from './vehicle';
 import { isLand } from '../world/path';
 
 /** Point value of each crime. Twelve points is one star. */
-export const CRIMES = { punch: 12, gunfire: 5, steal: 22, runOver: 16, shoot: 18, kill: 34, explode: 40, ramCop: 14, hitCop: 38, killCop: 70, knock: 0 } as const;
+export const CRIMES = { punch: 12, gunfire: 5, steal: 22, runOver: 16, shoot: 6, kill: 34, explode: 40, ramCop: 14, hitCop: 38, killCop: 70, knock: 0 } as const;
 export type Crime = keyof typeof CRIMES;
 export const STAR_AT = [0, 12, 45, 100, 180, 290, 430];
 const FELONY: Crime[] = ['steal', 'shoot', 'kill', 'explode', 'hitCop', 'killCop'];
