@@ -138,13 +138,13 @@ export class Fleet {
       const i = v.impact(); v.lastImpact = i.dv; v.hitByPlayer = Math.max(0, v.hitByPlayer - dt);
       if (i.dv > 1.4) hits.push({ v, ...i });
     }
-    const player = g.car && hits.find((h) => h.v === g.car);
+    const player = g.car && hits.find((h) => h.v === g.car), ram = !!g.missions.truck && hits.some((h) => h.v === g.missions.truck);
     for (const h of hits) {
       const { v, dv } = h, near = g.distTo(v.x, v.z);
       const touched = !!player && v !== g.car && dist2(v.x, v.z, g.car!.x, g.car!.z) < 8;
       if (touched) { v.hitByPlayer = 6; g.missions.onRam(v, dv); if (v.role === 'police' && dv > 3) g.law.crime('ramCop', v.x, v.z); }
       if (dv > 2.6) {
-        this.damage(v, (dv - 2) * 4.6 * (v === g.car ? 0.62 : 1), touched || v.hitByPlayer > 0);
+        this.damage(v, (dv - 2) * 4.6 * (v === g.car ? (ram ? 0.2 : 0.62) : 1), touched || v.hitByPlayer > 0);
         const sy = Math.sin(v.yaw), cy = Math.cos(v.yaw), front = Math.abs(h.lz) > Math.abs(h.lx), sgn = front ? -Math.sign(h.lz) : -Math.sign(h.lx);
         const px = v.x + (front ? sy * sgn * v.spec.L / 2 : cy * sgn * v.spec.W / 2), pz = v.z + (front ? cy * sgn * v.spec.L / 2 : -sy * sgn * v.spec.W / 2);
         if (near < 60) { g.audio.crash(dv / 14, near); g.fx.sparks(px, 0.8, pz, Math.min(16, 3 + dv)); }

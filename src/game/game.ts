@@ -197,7 +197,7 @@ export class Game {
 
   private start() { this.mode = 'play'; this.dn.hour = 9.5; this.pipe.vista = false; this.audio.start(); this.audio.blip(4); this.camX = this.focusX; this.camZ = this.focusZ; }
   frame(dt: number) {
-    const i = this.input; dt = Math.min(dt, 0.1);
+    const i = this.input; dt = Math.min(Math.max(dt, 0), 0.1);
     if (this.mode === 'title') { this.titleT += dt; this.dn.hour += dt * 0.012; if (i.clicked || i.press('Enter', 'Space')) this.start(); }
     else if (this.mode === 'pause') { if (i.press('Escape', 'KeyP') || i.clicked) this.mode = 'play'; }
     else if (this.mode === 'map') { if (i.press('KeyM', 'Escape')) this.mode = 'play'; }

@@ -158,7 +158,7 @@ export class Folk {
         const mine = v === g.car;
         a.knock = 0.45; a.vx = v.vx * 0.75 + (a.x - v.x) * 1.5; a.vz = v.vz * 0.75 + (a.z - v.z) * 1.5;
         g.audio.punch(true); if (mine) g.fx.kick(3);
-        this.hurt(a, v.speed * 5.4, mine, 'car');
+        this.hurt(a, v.speed * (a.kind === 'player' ? 2.2 : 5.4), mine, 'car');
       } else if (a.kind !== 'player') { const dx = a.x - v.x, dz = a.z - v.z, sy = Math.sin(v.yaw), cy = Math.cos(v.yaw), s = Math.sign(dx * cy - dz * sy) || 1; a.x += cy * s * dt * 3; a.z -= sy * s * dt * 3; }
       break;
     }

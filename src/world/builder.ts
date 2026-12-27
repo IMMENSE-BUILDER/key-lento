@@ -48,7 +48,7 @@ export class Geo {
     this.poly([p[1], p[2], p[6], p[5]], color, o);
     this.poly([p[2], p[3], p[7], p[6]], color, o);
     this.poly([p[3], p[0], p[4], p[7]], color, o);
-    if (!top.none) this.poly([p[4], p[5], p[6], p[7]], top.color ?? color, { ...o, layer: top.layer ?? (top.color !== undefined ? undefined : o.layer) });
+    if (!top.none) this.poly([p[4], p[5], p[6], p[7]], top.color ?? color, { ...o, paint: o.paint && top.color === undefined, layer: top.layer ?? (top.color !== undefined ? undefined : o.layer) });
   }
   /** Gable roof with the ridge along local x. */
   gable(x: number, y: number, z: number, w: number, h: number, l: number, color: number, wall: number, o: Opt = {}, wallO: Opt = {}, over = 0.5) {
