@@ -58,7 +58,7 @@ export class Folk {
     if (a === g.player) { g.hurtPlayer(n); return; }
     a.health -= n; a.hurtT = 0.12;
     if (how !== 'blast') g.fx.blood(a.x, 1, a.z, how === 'punch' ? 2 : 6);
-    if (byPlayer) g.law.crime(a.kind === 'cop' ? 'hitCop' : how === 'punch' ? 'punch' : how === 'car' ? 'runOver' : 'shoot', a.x, a.z, a);
+    if (byPlayer && !(how === 'car' && n < 33 && a.health > 0)) g.law.crime(a.kind === 'cop' ? 'hitCop' : how === 'punch' ? 'punch' : how === 'car' ? 'runOver' : 'shoot', a.x, a.z, a);
     if (a.health <= 0) {
       a.state = 'down'; a.dead = true; a.downT = 0; a.hidden = false;
       if (byPlayer) { g.law.crime(a.kind === 'cop' ? 'killCop' : 'kill', a.x, a.z, a); g.drop(a.x, a.z, a.kind === 'cop' ? 'ammo' : 'cash'); }
