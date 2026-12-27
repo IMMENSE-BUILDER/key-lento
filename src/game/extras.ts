@@ -71,7 +71,7 @@ export class Extras {
 
   // ---------- races ----------
   /** Gold, silver and bronze times in seconds. */
-  medals(r: Race): [number, number, number] { const turns = r.id === 'chain' ? 0 : 7; return [Math.round(r.len / 21 + turns * 1.5), Math.round(r.len / 17.5 + turns * 1.8), Math.round(r.len / 13.5 + turns * 2.2)]; }
+  medals(r: Race): [number, number, number] { const turns = r.id === 'chain' ? 0 : 7; return [Math.round(r.len / 19 + turns * 1.5), Math.round(r.len / 15 + turns * 1.8), Math.round(r.len / 11 + turns * 2.2)]; }
   medal(r: Race, t: number) { return this.medals(r).findIndex((m) => t <= m); }
   private race(r: Race): Mission {
     return { id: `race:${r.id}`, title: r.name, reward: 0, side: true, steps: [{ type: 'race', text: r.name, gates: r.gates }], finish: (m) => {
@@ -91,14 +91,12 @@ export class Extras {
   nextFare(riding: boolean) { const g = this.g; return riding ? this.corner(160, 520, g.focusX, g.focusZ) : this.corner(35, 110, g.focusX, g.focusZ); }
 
   // ---------- prompts ----------
+  /** The race that starts here, if the player is parked at one. */
+  get raceHere() { const g = this.g; return g.missions.active || !g.car || g.car.speed > 9 ? undefined : this.races.filter((q) => g.distTo(q.start.x, q.start.z) < 16).sort((a, b) => g.distTo(a.start.x, a.start.z) - g.distTo(b.start.x, b.start.z))[0]; }
+  enterRace() { const r = this.raceHere; if (!r) return; if (this.g.law.stars) this.g.hud.toast('NOT WHILE WANTED'); else this.g.missions.start(this.race(r)); }
   prompt(): { text: string; act: () => void } | null {
     const g = this.g;
-    if (g.missions.active || g.plane.occupied) return null;
-    if (g.car) {
-      if (g.car.speed > 7) return null;
-      const r = this.races.find((q) => g.distTo(q.start.x, q.start.z) < 8); if (!r) return null;
-      return { text: `Race: ${r.name}  (gold ${this.medals(r)[0]}s)`, act: () => g.law.stars ? g.hud.toast('NOT WHILE WANTED') : g.missions.start(this.race(r)) };
-    }
+    if (g.missions.active || g.plane.occupied || g.car) return null;
     const s = this.stops.find((q) => g.distTo(q.x, q.z) < 2.4); if (!s) return null;
     const to = this.stops[(s.key + 1) % this.stops.length];
     return { text: `Bus to ${to.name}  $20`, act: () => {

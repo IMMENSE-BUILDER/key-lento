@@ -175,7 +175,7 @@ export class Missions {
   get cur(): Step | null { return this.active?.steps[this.step] ?? null; }
   get talking() { return this.lines.length > 0; }
   /** Story moments where nobody calls the police. */
-  get lawless() { return (this.cur?.type === 'chase_and_ram' && this.phase === 'stop') || this.cur?.type === 'fight'; }
+  get lawless() { return (this.cur?.type === 'chase_and_ram' && this.phase === 'stop') || this.cur?.type === 'fight' || this.cur?.type === 'race'; }
   /** What a character offers: their first unfinished job, then replays in turn. */
   offer(who: string): Mission { const l = MISSIONS.filter((m) => (m.giver ?? 'brian') === who); return l.find((m) => !this.done.has(m.id)) ?? l[(l.findIndex((m) => m.id === this.last) + 1) % l.length]; }
   open(who: string) { return !this.done.has(this.offer(who).id); }
@@ -220,7 +220,7 @@ export class Missions {
     this.g.audio.fail(); this.g.hud.banner('MISSION FAILED', `${why}  (${m.title})`, '#f0524a');
   }
   private finish() { this.active?.cleanup?.(this); this.active = null; this.lines = []; this.afterLines = null; this.carrying = ''; this.parcels = 0; for (const a of this.goons) { a.script = false; if (!a.dead) { a.state = 'flee'; a.timer = 12; } this.g.folk.npcs.push(a); } this.goons = []; this.rider = false; }
-  placeCar(id: ModelId, at: string) { this.clearRent(true); const p = this.g.isl.places[at], v = this.g.fleet.nearest(p.x, p.z, 4); if (v && v !== this.g.car) this.g.fleet.remove(v); this.truck = this.g.fleet.spawn(id, p.x, p.z, p.yaw); this.truck.role = 'mission'; }
+  placeCar(id: ModelId, at: string) { this.clearRent(true); const p = this.g.isl.places[at], v = this.g.fleet.nearest(p.x, p.z, 4); if (v && v !== this.g.car) this.g.fleet.remove(v); this.truck = this.g.fleet.spawn(id, p.x, p.z, p.yaw); this.truck.role = 'mission'; this.truck.health = this.truck.spec.health * 2; }
   placeWrecks(at: string[]) { this.wrecks = at.map((n) => { const p = this.g.isl.places[n], v = this.g.fleet.spawn('van', p.x, p.z, p.yaw, 0x8c3b34); v.role = 'mission'; return v; }); }
   keeps(v: Vehicle) { return v === this.truck || this.wrecks.includes(v); }
 

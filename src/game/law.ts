@@ -141,7 +141,7 @@ export class Law {
     this.officers = this.officers.filter((a) => g.distTo(a.x, a.z) < 95 && !(a.dead && a.downT > 24) && (this.stars > 0 || g.onScreen(a.x, a.z, 3)));
     // Arrest: an officer beside a player who is standing still, or parked, makes the collar.
     let k = 0;
-    if (this.stars && g.arrestable && !g.over) for (const o of this.officers) if (!o.dead) { const d = dist2(o.x, o.z, g.focusX, g.focusZ), r = g.car ? 3 : 1.7; if (d < r) k = Math.max(k, g.playerStill ? 1.5 : this.stars === 1 ? 1.1 : 0.35); }
+    if (this.stars && g.arrestable && !g.over) for (const o of this.officers) if (!o.dead) { const d = dist2(o.x, o.z, g.focusX, g.focusZ), r = g.car ? 3 : 1.7; if (d < r) k = Math.max(k, g.car ? (g.playerStill ? 0.45 : 0) : g.playerStill ? 1.5 : this.stars === 1 ? 1.1 : 0.35); }
     this.bust = clamp(this.bust + (k ? k * dt : -dt * 1.5), 0, 1);
     if (this.bust >= 1) g.bustPlayer();
   }

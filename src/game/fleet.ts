@@ -7,7 +7,7 @@ import { isLand, toSD, isBeach } from '../world/path';
 import { TOWNSPEOPLE, castIndex } from './cast';
 import type { LightSrc } from '../render/pipeline';
 
-const TRAFFIC = 24, PARKED = 178;
+const RACE_TRAFFIC = 9, TRAFFIC = 24, PARKED = 178;
 /** Parked cars exist within this distance of the player and move along the chain with them. */
 const REACH = 430;
 
@@ -72,7 +72,7 @@ export class Fleet {
     if (!lane.turn && rest < 15) sp = Math.min(sp, next.speed * v.cruise + rest * 0.45);
     if (polite) sp = Math.min(sp, this.obstacle(v, dt, lane.width === 2, rest));
     v.driveTo(o.x, o.z, sp);
-    if (sp < 0.4) { v.throttle = 0; v.brake = 1; }
+    if (sp < 0.4 && v.reverse <= 0) { v.throttle = 0; v.brake = 1; }
     if (sp > 3 && v.speed < 0.8) { if ((v.stuck += dt) > 3) { v.reverse = 1.3; v.stuck = 0; } } else v.stuck = Math.max(0, v.stuck - dt);
     v.reverse = Math.max(0, v.reverse - dt);
   }
@@ -110,6 +110,8 @@ export class Fleet {
     if (sp < 1.2) {
       v.blocked += dt;
       if (byPlayer && v.blocked > 1.6 && v.honk <= 0) { v.honk = 2.5; this.g.audio.horn(this.g.distTo(v.x, v.z)); }
+      // Nose to nose with the player: back off so neither side waits forever.
+      if (byPlayer && v.blocked > 3.2 + (v.id % 4) * 0.5) { v.reverse = 1.4; v.blocked = 0; }
       if (!byPlayer && v.blocked > 2.4 + (v.id % 5) * 0.4) { v.ghost = 1.8; v.blocked = 0; }
     } else v.blocked = Math.max(0, v.blocked - dt * 2);
     v.honk -= dt;
@@ -232,9 +234,9 @@ export class Fleet {
     const g = this.g;
     if ((this.spawnT -= dt) <= 0) {
       this.spawnT = 0.12;
-      const t = this.list.filter((v) => v.role === 'traffic');
-      if (this.trafficOn && t.length < TRAFFIC) this.spawnTraffic(34, 100);
-      for (const v of t) if (g.distTo(v.x, v.z) > 118 || (v.blocked > 9 && !g.onScreen(v.x, v.z, 4))) this.remove(v);
+      const t = this.list.filter((v) => v.role === 'traffic'), racing = g.missions.cur?.type === 'race';
+      if (this.trafficOn && t.length < (racing ? RACE_TRAFFIC : TRAFFIC)) this.spawnTraffic(34, 100);
+      for (const v of t) if (g.distTo(v.x, v.z) > 118 || ((v.blocked > 9 || (racing && t.length > RACE_TRAFFIC)) && !g.onScreen(v.x, v.z, 4))) this.remove(v);
       for (const v of [...this.list]) if ((v.role === 'idle' || (v.role === 'parked' && v.spot < 0)) && v !== g.car && v !== g.heroCar && !g.missions.keeps(v) && g.distTo(v.x, v.z) > 125) this.remove(v);
     }
     if ((this.houseT -= dt) <= 0) {

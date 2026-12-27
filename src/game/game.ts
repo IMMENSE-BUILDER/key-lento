@@ -140,6 +140,7 @@ export class Game {
     WEAPON_ORDER.forEach((w, k) => { if (i.press(`Digit${k + 1}`)) this.switchTo(w); });
     if (i.wheel && !wheel) this.switchTo(WEAPON_ORDER[(WEAPON_ORDER.indexOf(p.weapon) + Math.sign(i.wheel) + 5) % 5]);
     if (i.press('KeyR')) { if (this.car) { this.audio.radioOn = !this.audio.radioOn; this.hud.toast(this.audio.radioOn ? 'RADIO ON' : 'RADIO OFF'); } else this.reload(); }
+    if (i.press('KeyG') && !this.over) this.extras.enterRace();
     if (i.press('KeyT') && this.car?.spec.id === 'taxi' && !this.over) { if (!this.missions.active) this.missions.start(this.extras.shift()); else if (this.missions.active.id === 'taxi') this.missions.fail('You clocked off'); }
     if (i.press('KeyH') && this.car) this.audio.horn();
     if (i.press('Space') && this.plane.occupied && this.missions.cur?.type === 'aerial_drop' && this.missions.parcels > 0) { this.missions.parcels--; this.plane.drop(); }
@@ -173,6 +174,7 @@ export class Game {
     if (!this.clip[w]) { if (this.ammo[w]) this.reload(); else { this.audio.click(); p.cool = 0.3; } return; }
     this.clip[w]--; p.cool = this.combat.fire(p, yaw, w, true, from); if (!this.clip[w]) this.reload();
   }
+  eraseArmed = false;
   /** Move the player on foot and refill the streets around them. */
   relocate(x: number, z: number) { const p = this.player; p.x = x; p.z = z; p.vx = p.vz = 0; this.folk.npcs.length = 0; this.camX = x; this.camZ = z; this.fleet.park(); this.fleet.seed(); this.folk.seed(); }
   drop(x: number, z: number, kind: Drop['kind']) { const m = new THREE.Mesh(this.dropGeo[kind], this.mat); m.position.set(x, 0, z); this.pipe.scene.add(m); this.drops.push({ x, z, kind, mesh: m, t: 40 }); }
@@ -204,7 +206,7 @@ export class Game {
   private start() { this.mode = 'play'; this.dn.hour = 9.5; this.pipe.vista = false; this.audio.start(); this.audio.blip(4); this.camX = this.focusX; this.camZ = this.focusZ; }
   frame(dt: number) {
     const i = this.input; dt = Math.min(Math.max(dt, 0), 0.1);
-    if (this.mode === 'title') { this.titleT += dt; this.dn.hour += dt * 0.012; if (i.press('Backspace') && this.extras.hasSave) this.extras.wipe(); else if (i.clicked || i.press('Enter', 'Space')) this.start(); }
+    if (this.mode === 'title') { this.titleT += dt; this.dn.hour += dt * 0.012; if (i.press('Backspace') && this.extras.hasSave) { if (this.eraseArmed) this.extras.wipe(); this.eraseArmed = true; } else if (i.clicked || i.press('Enter', 'Space')) this.start(); }
     else if (this.mode === 'pause') { if (i.press('Escape', 'KeyP') || i.clicked) this.mode = 'play'; }
     else if (this.mode === 'map') { this.mapS = clamp(this.mapS + i.y * dt * 900, 200, CHAIN_END - 200); if (i.press('KeyM', 'Escape')) this.mode = 'play'; }
     else if (this.mode === 'postcard') { this.yawView -= i.x * dt * 0.9; if (i.press('KeyV', 'Escape')) this.mode = 'play'; }
