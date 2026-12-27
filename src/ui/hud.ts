@@ -4,6 +4,7 @@ import { portrait } from '../render/people';
 import { WEAPONS, WEAPON_ORDER, WeaponId } from '../game/weapons';
 import type { Game } from '../game/game';
 import { Island } from '../world/island';
+import { CHAIN_END, KEYS, P as at } from '../world/path';
 
 const INK = '#14101e', CREAM = '#ece5d6', PINK = '#ea4f93', GREEN = '#8fe04a', RED = '#d8402f', GOLD = '#f6cf4e';
 const ICON: Record<WeaponId, string[]> = {
@@ -66,6 +67,7 @@ export class Hud {
     const L = g.law, S = ['....k....', '...kyk...', 'kkkkykkkk', 'kyyyyyyyk', '.kyyyyyk.', '.kyykyyk.', '.kyk.kyk.', '.kk...kk.'];
     if (L.stars) for (let i = 0; i < 6; i++) { const on = i < L.stars && !(L.blink && Math.floor(g.time * 5) % 2); S.forEach((r, j) => [...r].forEach((q, n) => { if (q !== '.') { c.fillStyle = q === 'k' ? INK : on ? (L.stars === 6 ? '#ff5a4a' : GOLD) : 'rgba(60,52,76,.75)'; c.fillRect(R - 78 + i * 13 + n, 44 + j, 1, 1); } })); }
     drawTextO(c, g.dn.label, 9, 9, CREAM);
+    if (g.areaT > 0) this.mid(g.area, this.h - 74, '#fff3d0', 3);
     if (g.missions.carrying) drawTextO(c, `CARRYING: ${g.missions.carrying.toUpperCase()}`, 9, 21, '#fff');
     if (g.car && g.carNameT > 0) { const s = g.car.spec.label; drawTextO(c, s, this.w - 9 - textWidth(s, 2), this.h - 24, CREAM, 2); }
     if (g.car) { const q = clamp(g.car.health / g.car.spec.health, 0, 1); this.box(R - 78, this.h - 36, 78, 4, INK); c.fillStyle = q < 0.42 ? '#f08a3a' : '#c8d2dc'; c.fillRect(R - 78, this.h - 36, 78 * q, 4); }
@@ -78,13 +80,13 @@ export class Hud {
     L.forEach((l, i) => this.mid(l, 10 + i * 9 * k, this.g.missions.flash > 0 && Math.floor(this.g.missions.flash * 8) % 2 ? GOLD : '#fffaf0', L.length > 1 ? 1 : k));
   }
   private minimap() {
-    const c = this.c, g = this.g, S = 88, x0 = 9, y0 = this.h - S - 9, m = g.isl.map, z = 1.15;
+    const c = this.c, g = this.g, S = 88, x0 = 9, y0 = this.h - S - 9, m = g.isl.map, z = 1.725;
     c.fillStyle = INK; c.fillRect(x0 - 3, y0 - 3, S + 6, S + 6); c.fillStyle = '#fbf6ea'; c.fillRect(x0 - 2, y0 - 2, S + 4, S + 4);
     c.save(); c.beginPath(); c.rect(x0, y0, S, S); c.clip(); c.fillStyle = '#2f9f98'; c.fillRect(x0, y0, S, S);
     const cx = x0 + S / 2, cy = y0 + S / 2, k = z * Island.mapScale; void k;
     c.translate(cx, cy); c.scale(z, z); c.drawImage(m, -Math.round(Island.mapX(g.focusX)), -Math.round(Island.mapZ(g.focusZ))); c.restore();
     const blip = (x: number, zz: number, col: string, s = 3, edge = false) => { let dx = (x - g.focusX) * Island.mapScale * z, dy = (zz - g.focusZ) * Island.mapScale * z; const M = S / 2 - 4; if (Math.abs(dx) > M || Math.abs(dy) > M) { if (!edge) return; const q = M / Math.max(Math.abs(dx), Math.abs(dy)); dx *= q; dy *= q; } c.fillStyle = INK; c.fillRect(Math.round(cx + dx - s / 2) - 1, Math.round(cy + dy - s / 2) - 1, s + 2, s + 2); c.fillStyle = col; c.fillRect(Math.round(cx + dx - s / 2), Math.round(cy + dy - s / 2), s, s); };
-    for (const k2 of ['ammo', 'clinic', 'home']) { const p = g.isl.places[k2]; if (p) blip(p.x, p.z, k2 === 'ammo' ? '#f08a3a' : k2 === 'clinic' ? '#fff' : '#7fd06a', 2); }
+    for (const k2 of ['ammo', 'clinic', 'home']) { const p = g.isl.nearestPlace(k2, g.focusX, g.focusZ); if (p) blip(p.x, p.z, k2 === 'ammo' ? '#f08a3a' : k2 === 'clinic' ? '#fff' : '#7fd06a', 2); }
     for (const u of g.law.units) blip(u.v.x, u.v.z, Math.floor(g.time * 6) % 2 ? '#ff4a4a' : '#4a7aff', 3); for (const o of g.law.officers) if (!o.dead) blip(o.x, o.z, '#6a9aff', 2);
     if (g.heroCar && g.heroCar !== g.car && !g.heroCar.dead) blip(g.heroCar.x, g.heroCar.z, '#f59a1f', 3);
     const t = g.missions.target(); if (t) blip(t.x, t.z, g.missions.active ? PINK : GOLD, 4, true);
@@ -135,12 +137,17 @@ export class Hud {
   }
   private bigMap() {
     const c = this.c, g = this.g, m = g.isl.map; c.fillStyle = '#2f9f98'; c.fillRect(0, 0, this.w, this.h);
-    const k = Math.min(this.w / m.width, (this.h - 20) / m.height) * 1.08, ox = (this.w - m.width * k) / 2, oy = (this.h - m.height * k) / 2, q = (x: number, z: number): [number, number] => [Math.round(ox + Island.mapX(x) * k), Math.round(oy + Island.mapZ(z) * k)];
+    const O = 118, ov = (this.h - 34) / (at(CHAIN_END, 0).z + 480), f = at(g.mapS, 0), k = 0.42, ox = Math.round(O + (this.w - O) / 2 - Island.mapX(f.x) * k), oy = Math.round(this.h / 2 - Island.mapZ(f.z) * k), q = (x: number, z: number): [number, number] => [Math.round(ox + Island.mapX(x) * k), Math.round(oy + Island.mapZ(z) * k)];
     c.drawImage(m, ox, oy, m.width * k, m.height * k);
     const dot = (x: number, z: number, col: string, s: string, left = false) => { const [a, b] = q(x, z); c.fillStyle = INK; c.fillRect(a - 3, b - 3, 7, 7); c.fillStyle = col; c.fillRect(a - 2, b - 2, 5, 5); if (s) drawTextO(c, s, left ? a - 7 - textWidth(s) : a + 7, b - 3, CREAM); };
-    const P = g.isl.places; dot(P.brian.x, P.brian.z, GOLD, 'BRIAN'); dot(P.ammo.x, P.ammo.z, '#f08a3a', 'BAIT & AMMO'); dot(P.clinic.x, P.clinic.z, '#fff', 'CLINIC'); dot(P.home.x, P.home.z, '#7fd06a', 'HOME'); dot(P.police.x, P.police.z, '#5a92f0', 'SHERIFF'); dot(P.planeDock.x, P.planeDock.z, '#7fe0d8', 'SEAPLANE', true); dot(P.pickup.x, P.pickup.z, '#e0a0d0', 'TRAILER PARK'); dot(P.drop.x, P.drop.z, RED, 'BEACH');
+    const P = g.isl.places; dot(P.brian.x, P.brian.z, GOLD, 'BRIAN'); for (const n in P) { const [t, id] = [n.split(':')[0], P[n]]; if (t === 'ammo') dot(id.x, id.z, '#f08a3a', 'AMMO'); if (t === 'clinic') dot(id.x, id.z, '#fff', 'CLINIC'); if (t === 'police') dot(id.x, id.z, '#5a92f0', 'POLICE'); } dot(P.home.x, P.home.z, '#7fd06a', 'HOME'); dot(P.lighthouse.x, P.lighthouse.z, RED, 'LIGHTHOUSE'); dot(P.planeDock.x, P.planeDock.z, '#7fe0d8', 'SEAPLANE', true); dot(P.pickup.x, P.pickup.z, '#e0a0d0', 'TRAILER PARK'); dot(P.drop.x, P.drop.z, RED, 'BEACH');
     if (g.heroCar && !g.heroCar.dead) dot(g.heroCar.x, g.heroCar.z, '#f59a1f', ''); const t = g.missions.target(); if (t && g.missions.active) dot(t.x, t.z, PINK, 'OBJECTIVE'); if (Math.floor(performance.now() / 250) % 2) dot(g.focusX, g.focusZ, '#fff', 'YOU');
-    this.mid('KEY LENTO', 10, CREAM, 3); this.mid('M: CLOSE', this.h - 16, CREAM);
+    for (const n of KEYS.slice(1)) { const [a, b] = q(at((n.s0 + n.s1) / 2, -n.west - 60).x, at((n.s0 + n.s1) / 2, 0).z); drawTextO(c, n.name, a - textWidth(n.name, 2), b, '#fff3d0', 2); }
+    // Whole chain down the left, with the part on show outlined.
+    this.box(0, 0, O, this.h, INK); c.fillStyle = '#2f9f98'; c.fillRect(0, 0, O - 2, this.h); c.drawImage(m, 4, 10, m.width * ov, m.height * ov);
+    const my = (z: number) => 10 + Island.mapZ(z) * ov, half = this.h / 2 / k; c.strokeStyle = '#fff3d0'; c.lineWidth = 1; c.strokeRect(2.5, Math.round(my(f.z - half)) + 0.5, O - 8, Math.round(half * 2 * ov));
+    for (const n of KEYS) drawTextO(c, n.name, 6, Math.round(my(at(n.s0, 0).z)) + 4, CREAM); c.fillStyle = PINK; c.fillRect(Math.round(4 + Island.mapX(g.focusX) * ov) - 2, Math.round(my(g.focusZ)) - 2, 5, 5);
+    this.mid('W/S: SCROLL   M: CLOSE', this.h - 16, CREAM);
   }
   private static KEYS = [['WASD', 'WALK / DRIVE / FLY'], ['SHIFT', 'SPRINT'], ['MOUSE', 'AIM AND SHOOT / PUNCH'], ['E OR F', 'ENTER, EXIT, INTERACT'], ['TAB OR Q', 'WEAPON WHEEL (HOLD)'], ['1-5, WHEEL', 'QUICK SWITCH'], ['R', 'RELOAD / CAR RADIO'], ['SPACE', 'HANDBRAKE / DROP CARGO'], ['H', 'HORN'], ['M', 'MAP'], ['V', 'POSTCARD VIEW'], ['N', 'MUTE'], ['ESC OR P', 'PAUSE']];
   private pause() {

@@ -36,13 +36,14 @@ export function buildAtlas(): THREE.DataArrayTexture {
 }
 
 /** Packs every shop sign, plate and painted panel into one pixel texture. */
+const SHEET = 2048;
 export class SignSheet {
   readonly canvas = document.createElement('canvas');
   readonly texture: THREE.CanvasTexture;
   private c: CanvasRenderingContext2D;
   private x = 0; private y = 0; private row = 0;
   constructor() {
-    this.canvas.width = this.canvas.height = 1024;
+    this.canvas.width = this.canvas.height = SHEET;
     this.c = this.canvas.getContext('2d')!;
     this.texture = new THREE.CanvasTexture(this.canvas);
     this.texture.minFilter = this.texture.magFilter = THREE.NearestFilter;
@@ -50,7 +51,7 @@ export class SignSheet {
     this.texture.flipY = false;
   }
   alloc(w: number, h: number, draw: (c: CanvasRenderingContext2D) => void) {
-    if (this.x + w > 1024) { this.x = 0; this.y += this.row; this.row = 0; }
+    if (this.x + w > SHEET) { this.x = 0; this.y += this.row; this.row = 0; }
     const { x, y } = this;
     this.x += w; this.row = Math.max(this.row, h);
     this.c.save();
@@ -59,15 +60,20 @@ export class SignSheet {
     draw(this.c);
     this.c.restore();
     this.texture.needsUpdate = true;
-    return { u: x / 1024, v: y / 1024, uw: w / 1024, vh: h / 1024, w, h };
+    return { u: x / SHEET, v: y / SHEET, uw: w / SHEET, vh: h / SHEET, w, h };
   }
+  private made = new Map<string, ReturnType<SignSheet['alloc']>>();
   text(lines: string[], bg: string, fg: string, border = fg) {
+    const id = [lines.join('|'), bg, fg, border].join(), had = this.made.get(id);
+    if (had) return had;
     const w = Math.max(...lines.map((l) => textWidth(l))) + 10, h = lines.length * 9 + 7;
-    return this.alloc(w, h, (c) => {
+    const t = this.alloc(w, h, (c) => {
       c.fillStyle = border; c.fillRect(0, 0, w, h);
       c.fillStyle = bg; c.fillRect(1, 1, w - 2, h - 2);
       lines.forEach((l, i) => drawText(c, l, Math.floor((w - textWidth(l)) / 2), 4 + i * 9, fg));
     });
+    this.made.set(id, t);
+    return t;
   }
 }
 

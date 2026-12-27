@@ -3,7 +3,7 @@ import { Geo } from './builder';
 import { P, headingAt } from './path';
 
 export type PropType = 'lamp' | 'globe' | 'dock' | 'hydrant' | 'stop' | 'limit' | 'bin' | 'dumpster' | 'bench' | 'cone' | 'barrier' | 'mailbox' | 'picnic' | 'umbrella0' | 'umbrella1' | 'umbrella2' | 'fence' | 'chain' | 'news' | 'crate' | 'chair' | 'meter' | 'bags';
-export interface Prop { type: PropType; idx: number; x: number; z: number; y: number; yaw: number; r: number; h: number; broken: number; dirX: number; dirZ: number; lamp?: number; collider?: number }
+export interface Prop { type: PropType; idx: number; group: string; x: number; z: number; y: number; yaw: number; r: number; h: number; broken: number; dirX: number; dirZ: number; lamp?: number; collider?: number }
 
 const TEAL = 0x1c6b63, DARK = 0x2b2735;
 const umb = (a: number, b: number) => (g: Geo) => {
@@ -39,36 +39,40 @@ const DEFS: Record<PropType, { r: number; h: number; build: (g: Geo) => void }> 
   bags: { r: 0.5, h: 0.7, build: (g) => { g.cyl(-0.25, 0, 0, 0.4, 0.55, 0x26232e, {}, 6, 0.12); g.cyl(0.35, 0, 0.1, 0.36, 0.5, 0x302c3a, {}, 6, 0.1); } },
 };
 
+const BAND = 160;
+
 export class Props {
   list: Prop[] = [];
-  private byType = new Map<PropType, Prop[]>();
-  private meshes = new Map<PropType, THREE.InstancedMesh>();
+  private groups = new Map<string, Prop[]>();
+  private meshes = new Map<string, THREE.InstancedMesh>();
+  private band = (z: number) => Math.floor(z / BAND);
   private grid = new Map<number, Prop[]>();
   private falling = new Set<Prop>();
   private m = new THREE.Matrix4();
   private q = new THREE.Quaternion();
-  private key = (x: number, z: number) => (Math.floor(x / 8) + 500) * 1000 + Math.floor(z / 8) + 500;
+  private key = (x: number, z: number) => (Math.floor(x / 8) + 500) * 4000 + Math.floor(z / 8) + 500;
 
   add(type: PropType, s: number, d: number, yaw = 0, y = 0): Prop {
     const p = P(s, d);
     return this.addXZ(type, p.x, p.z, headingAt(s) + yaw, y);
   }
   addXZ(type: PropType, x: number, z: number, yaw: number, y = 0): Prop {
-    const l = this.byType.get(type) ?? this.byType.set(type, []).get(type)!;
-    const o: Prop = { type, idx: l.length, x, z, y, yaw, r: DEFS[type].r, h: DEFS[type].h, broken: -1, dirX: 0, dirZ: 0 };
+    const id = `${type}:${this.band(z)}`, l = this.groups.get(id) ?? this.groups.set(id, []).get(id)!;
+    const o: Prop = { type, idx: l.length, group: id, x, z, y, yaw, r: DEFS[type].r, h: DEFS[type].h, broken: -1, dirX: 0, dirZ: 0 };
     l.push(o); this.list.push(o);
     const k = this.key(x, z);
     (this.grid.get(k) ?? this.grid.set(k, []).get(k)!).push(o);
     return o;
   }
   build(scene: THREE.Object3D, mat: THREE.Material) {
-    for (const [t, l] of this.byType) {
+    for (const [id, l] of this.groups) {
+      const t = l[0].type;
       const g = new Geo();
       g.at(0, 0, 0);
       DEFS[t].build(g);
       const im = new THREE.InstancedMesh(g.build(), mat, l.length);
       im.frustumCulled = false;
-      this.meshes.set(t, im);
+      this.meshes.set(id, im);
       l.forEach((p) => this.pose(p, 0));
       scene.add(im);
     }
@@ -78,10 +82,12 @@ export class Props {
     this.m.makeRotationY(p.yaw);
     if (tilt) { this.q.setFromAxisAngle(axis.normalize(), tilt); this.m.premultiply(new THREE.Matrix4().makeRotationFromQuaternion(this.q)); }
     this.m.setPosition(p.x, p.y + (tilt ? Math.sin(tilt) * 0.2 : 0), p.z);
-    const im = this.meshes.get(p.type)!;
+    const im = this.meshes.get(p.group)!;
     im.setMatrixAt(p.idx, this.m);
     im.instanceMatrix.needsUpdate = true;
   }
+  /** Only bands of the chain within `r` metres are drawn. */
+  show(z: number, r: number) { for (const [id, m] of this.meshes) { const b = +id.split(':')[1] * BAND; m.visible = z > b - r && z < b + BAND + r; } }
   near(x: number, z: number, r: number, fn: (p: Prop) => void) {
     const c = Math.ceil(r / 8);
     for (let i = -c; i <= c; i++) for (let j = -c; j <= c; j++) {

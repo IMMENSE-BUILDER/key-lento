@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { clamp, damp } from '../core';
 import { worldMaterial } from '../render/pipeline';
 import { Geo } from '../world/builder';
-import { isLand } from '../world/path';
+import { CHAIN_END, P, isLand, toSD } from '../world/path';
 import type { Game } from './game';
 
 const CRUISE = 16.5, WATER = -1.2;
@@ -47,8 +47,8 @@ export class Seaplane {
       const want = this.throttle * 28;
       this.speed = damp(this.speed, this.flying && over ? Math.max(want, 15.6) : want, 0.9, dt);
       this.yaw -= steer * dt * 1.25 * clamp(this.speed / 9, 0, 1);
-      const far = Math.hypot(this.x - 20, this.z);
-      if (far > 560) { const home = Math.atan2(20 - this.x, -this.z); this.yaw += Math.atan2(Math.sin(home - this.yaw), Math.cos(home - this.yaw)) * dt * 1.6; }
+      const q = toSD(this.x, this.z), hub = P(Math.max(60, Math.min(CHAIN_END - 60, q.s)), 0), far = Math.hypot(this.x - hub.x, this.z - hub.z);
+      if (far > 480) { const home = Math.atan2(hub.x - this.x, hub.z - this.z); this.yaw += Math.atan2(Math.sin(home - this.yaw), Math.cos(home - this.yaw)) * dt * 1.6; }
       // Enough speed lifts off by itself; easing back over water settles it down again.
       const target = this.speed > 14.5 ? CRUISE : over ? 11 : 0, climb = target > this.alt ? 7 : 5.5, was = this.alt;
       this.alt += clamp(target - this.alt, -climb * dt, climb * dt);

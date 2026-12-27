@@ -6,7 +6,7 @@ import { U } from '../render/shaders';
 import { Geo } from '../world/builder';
 import { DayNight } from '../world/daynight';
 import { Island } from '../world/island';
-import { P, isLand } from '../world/path';
+import { CHAIN_END, P, isLand, keyAt, toSD } from '../world/path';
 import { Hud } from '../ui/hud';
 import { Actor } from './actor';
 import { Audio } from './audio';
@@ -38,6 +38,7 @@ export class Game {
   over: { kind: 'wasted' | 'busted'; why: string; t: number } | null = null;
   private acc = 0; private camX = 0; private camZ = 0; private leadX = 0; private leadZ = 0; private people!: SpriteBatch; private entering: { v: Vehicle; t: number } | null = null;
   private drops: Drop[] = []; private dropGeo!: Record<Drop['kind'], THREE.BufferGeometry>; private ring!: THREE.Mesh; private mat = worldMaterial(); private geysers: { x: number; z: number; t: number }[] = [];
+  mapS = 0; area = ''; areaT = 0;
   private hurtAt = -99; private yawView = 0; private titleT = 0; private still = 0;
 
   constructor(canvas: HTMLCanvasElement) { this.pipe = new Pipeline(canvas); this.isl = new Island(); this.pipe.scene.add(this.isl.group); this.dn = new DayNight(this.pipe); }
@@ -73,7 +74,7 @@ export class Game {
   killPlayer(why: string) { if (this.over) return; const p = this.player; if (this.car) this.leaveCar(true); p.health = 0; p.dead = true; p.state = 'down'; p.aiming = false; this.over = { kind: 'wasted', why: why || 'YOU WAKE UP AT THE CLINIC, $200 LIGHTER', t: 0 }; this.audio.fail(); }
   bustPlayer() { if (this.over) return; if (this.car) this.leaveCar(true); this.player.state = 'cower'; this.player.aiming = false; this.player.vx = this.player.vz = 0; this.over = { kind: 'busted', why: 'THE SHERIFF KEEPS YOUR AMMO AND $150', t: 0 }; this.audio.fail(); }
   private respawn() {
-    const o = this.over!, p = this.player, at = this.isl.places[o.kind === 'busted' ? 'police' : 'clinic'];
+    const o = this.over!, p = this.player, at = this.isl.nearestPlace(o.kind === 'busted' ? 'police' : 'clinic', p.x, p.z)!;
     this.missions.fail(o.kind === 'busted' ? 'You were arrested' : 'You were killed');
     this.money = Math.max(0, this.money - (o.kind === 'busted' ? 150 : 200));
     if (o.kind === 'busted') for (const w of WEAPON_ORDER) this.ammo[w] = Math.round(this.ammo[w] * 0.3);
@@ -82,7 +83,7 @@ export class Game {
     if (!this.heroCar || this.heroCar.dead || this.heroCar.sinking) { if (this.heroCar && this.fleet.list.includes(this.heroCar)) this.fleet.remove(this.heroCar); this.heroCar = null; }
     if (this.heroCar) this.fleet.remove(this.heroCar);
     const s = this.isl.spots.map((q) => ({ q, d: dist2(q.x, q.z, p.x, p.z) })).sort((a, b) => a.d - b.d).find((c) => !this.fleet.list.some((v) => dist2(v.x, v.z, c.q.x, c.q.z) < 3.4))!.q;
-    this.heroCar = this.fleet.spawn('hero', s.x, s.z, s.yaw); this.fleet.seed(); this.folk.seed();
+    this.heroCar = this.fleet.spawn('hero', s.x, s.z, s.yaw); this.fleet.park(); this.fleet.seed(); this.folk.seed();
   }
 
   // ---------- vehicles ----------
@@ -111,10 +112,10 @@ export class Game {
     if (this.plane.occupied) return !this.plane.flying && this.plane.speed < 4 ? { text: 'Leave seaplane', act: () => this.leavePlane() } : null;
     if (this.car) return this.missions.active ? null : { text: '', act: () => this.leaveCar() };
     const m = this.missions.prompt(); if (m) return m;
-    const v = this.fleet.nearest(p.x, p.z, 2.6), S = this.isl.places;
+    const v = this.fleet.nearest(p.x, p.z, 2.6), S = this.isl.places, ammo = this.isl.nearestPlace('ammo', p.x, p.z)!, clinic = this.isl.nearestPlace('clinic', p.x, p.z)!;
     if (v) return { text: v.locked ? 'Locked' : v.driver >= 0 ? `Steal ${v.spec.label}` : `Drive ${v.spec.label}`, act: () => this.tryEnter(v) };
-    if (dist2(p.x, p.z, S.ammo.x, S.ammo.z) < 2.6) return { text: 'Refill all ammo  $150', act: () => { if (this.money < 150) return this.hud.toast('NOT ENOUGH CASH'); this.money -= 150; this.giveAmmo(1.5); this.audio.cash(); } };
-    if (dist2(p.x, p.z, S.clinic.x, S.clinic.z) < 2.6 && p.health < 100) return { text: 'Patch up  $50', act: () => { if (this.money < 50) return this.hud.toast('NOT ENOUGH CASH'); this.money -= 50; p.health = 100; this.audio.cash(); } };
+    if (dist2(p.x, p.z, ammo.x, ammo.z) < 2.6) return { text: 'Refill all ammo  $150', act: () => { if (this.money < 150) return this.hud.toast('NOT ENOUGH CASH'); this.money -= 150; this.giveAmmo(1.5); this.audio.cash(); } };
+    if (dist2(p.x, p.z, clinic.x, clinic.z) < 2.6 && p.health < 100) return { text: 'Patch up  $50', act: () => { if (this.money < 50) return this.hud.toast('NOT ENOUGH CASH'); this.money -= 50; p.health = 100; this.audio.cash(); } };
     if (dist2(p.x, p.z, S.home.x, S.home.z) < 2.6) return { text: 'Rest for 6 hours', act: () => { if (this.law.stars) return this.hud.toast('NOT WHILE WANTED'); this.dn.advance(300); p.health = 100; this.audio.blip(4); } };
     if (dist2(p.x, p.z, this.plane.x, this.plane.z) < 12 && !this.plane.flying) return { text: 'Board seaplane', act: () => this.boardPlane() };
     return null;
@@ -129,7 +130,7 @@ export class Game {
     if (i.press('KeyN')) this.audio.toggleMute();
     if (this.missions.talking) { if (i.press('KeyE', 'KeyF', 'Space', 'Enter') || i.clicked) this.missions.advanceLine(); this.hud.wheel = false; return; }
     if (i.press('Escape', 'KeyP')) { this.mode = 'pause'; return; }
-    if (i.press('KeyM')) { this.mode = 'map'; return; }
+    if (i.press('KeyM')) { this.mode = 'map'; this.mapS = toSD(this.focusX, this.focusZ).s; return; }
     if (i.press('KeyV') && !this.over) { this.mode = 'postcard'; const s = U.uSunDir.value; this.yawView = this.dn.night > 0.9 ? -1.4 : Math.atan2(s.x, s.z); return; }
     if (this.over) return;
     const wheel = i.key('Tab', 'KeyQ') && !this.plane.occupied;
@@ -200,7 +201,7 @@ export class Game {
     const i = this.input; dt = Math.min(Math.max(dt, 0), 0.1);
     if (this.mode === 'title') { this.titleT += dt; this.dn.hour += dt * 0.012; if (i.clicked || i.press('Enter', 'Space')) this.start(); }
     else if (this.mode === 'pause') { if (i.press('Escape', 'KeyP') || i.clicked) this.mode = 'play'; }
-    else if (this.mode === 'map') { if (i.press('KeyM', 'Escape')) this.mode = 'play'; }
+    else if (this.mode === 'map') { this.mapS = clamp(this.mapS + i.y * dt * 900, 200, CHAIN_END - 200); if (i.press('KeyM', 'Escape')) this.mode = 'play'; }
     else if (this.mode === 'postcard') { this.yawView -= i.x * dt * 0.9; if (i.press('KeyV', 'Escape')) this.mode = 'play'; }
     else { if (i.clicked) this.freshClick = true; this.frameInput(); if (this.missions.talking) { this.missions.typeText(dt); this.time += dt; } else if (this.mode === 'play') { this.acc += dt * (this.hud.wheel ? 0.22 : 1); let n = 0; while (this.acc >= STEP && n++ < 6) { this.fixed(STEP); this.acc -= STEP; } if (n > 6) this.acc = 0; } }
     this.render(dt); i.endFrame();
@@ -218,6 +219,7 @@ export class Game {
     const d = new THREE.Vector3(); c.getWorldDirection(d); this.pipe.focus.set(c.position.x + d.x * 120, 0, c.position.z + d.z * 120);
   }
   private render(dt: number) {
+    if (this.mode === 'play') { const k = keyAt(toSD(this.focusX, this.focusZ).s)?.name; if (k && k !== this.area) { if (this.area) this.areaT = 4; this.area = k; } this.areaT = Math.max(0, this.areaT - dt); }
     const pp = this.pipe, vista = this.mode === 'title' || this.mode === 'postcard', p = this.player, L = pp.lights; pp.vista = vista; this.dn.apply(vista); U.uTime.value += this.mode === 'pause' ? 0 : dt;
     if (vista) { this.vistaCamera(); U.uXray.value.w = 0; } else {
       const c = this.car, v = this.plane.occupied ? { x: Math.sin(this.plane.yaw) * this.plane.speed, z: Math.cos(this.plane.yaw) * this.plane.speed } : c ? { x: c.vx, z: c.vz } : { x: 0, z: 0 };
@@ -230,7 +232,9 @@ export class Game {
       const q = pp.toScreen(this.focusX, 1, this.focusZ); U.uXray.value.set(q.x, pp.h - q.y, (q.z * 0.5 + 0.5) - (c ? 3.4 : 0.9) / 379, this.plane.occupied ? 0 : c ? 34 : 25);
     }
     L.length = 0; const night = U.uNight.value;
-    if (night > 0.02) for (const l of this.isl.lamps) if (l.k && !(l.prop !== undefined && this.isl.props.list[l.prop].broken >= 0)) L.push({ x: l.x, z: l.z, r: l.r, color: l.color, k: l.k * night });
+    const span = vista ? 260 : 110, cx = pp.focus.x, cz = pp.focus.z;
+    this.isl.show(cz, vista ? 420 : 90);
+    if (night > 0.02) for (const l of this.isl.lamps) if (l.k && Math.abs(l.z - cz) < span && Math.abs(l.x - cx) < span && !(l.prop !== undefined && this.isl.props.list[l.prop].broken >= 0)) L.push({ x: l.x, z: l.z, r: l.r, color: l.color, k: l.k * night });
     this.fleet.sync(this.mode === 'pause' || this.mode === 'map' ? 0 : dt, L, night, this.time, vista); for (const l of this.fx.lights) L.unshift({ ...l, k: l.k * (l.t / l.t0) });
     this.people.clear(); for (const a of this.folk.people()) if (vista || this.onScreen(a.x, a.z, 4)) a.draw(this.people); this.people.commit();
     const t = this.missions.active ? this.missions.target() : null; this.ring.visible = !!t && t.r > 0; if (t) { const k = t.r * (1 + Math.sin(U.uTime.value * 4) * 0.05); this.ring.position.set(t.x, 0, t.z); this.ring.scale.set(k, 1, k); this.ring.rotation.y = U.uTime.value; }

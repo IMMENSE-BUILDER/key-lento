@@ -1,20 +1,21 @@
 import { Rng, TAU } from '../core';
-import { COL, P, ROWS } from './path';
+import { ALL_ROWS, COL, ColKey, P } from './path';
 
 export interface Lane { id: number; x: Float32Array; z: Float32Array; len: number; step: number; speed: number; next: number[]; turn: boolean; a: string; b: string; idx: number; width: number }
 export interface PedNode { x: number; z: number; links: { to: number; cross: boolean }[]; door?: Door }
 export interface Door { x: number; z: number; yaw: number; name: string; node?: number }
-type ColKey = keyof typeof COL;
 type SD = [number, number];
 
 const EDGES: [string, string][] = [];
-for (let r = 0; r < ROWS.length; r++) {
-  if (r < ROWS.length - 1) for (const c of ['W', 'H', 'E']) EDGES.push([c + r, c + (r + 1)]);
-  EDGES.push(['W' + r, 'H' + r], ['H' + r, 'E' + r]);
-}
+ALL_ROWS.forEach(({ key }, r) => {
+  const next = ALL_ROWS[r + 1];
+  // Within a key every street carries on; only the highway crosses to the next one.
+  if (next) for (const c of key.cols) if (next.key === key || c === 'H') EDGES.push([c + r, c + (r + 1)]);
+  for (let i = 1; i < key.cols.length; i++) EDGES.push([key.cols[i - 1] + r, key.cols[i] + r]);
+});
 EDGES.push(['E3', 'X3'], ['E4', 'X4'], ['X3', 'X4']);
 export { EDGES };
-export const nodeSD = (k: string): SD => [ROWS[+k[1]], COL[k[0] as ColKey]];
+export const nodeSD = (k: string): SD => [ALL_ROWS[+k.slice(1)].s, COL[k[0] as ColKey]];
 
 export class Nav {
   lanes: Lane[] = [];
@@ -106,8 +107,8 @@ export class Nav {
       const [s, d] = nodeSD(k), o = offD(k);
       for (const a of [-1, 1]) for (const b of [-1, 1]) corner[`${k}${a}${b}`] = this.node(s + a * 6.4, d + b * o);
       const has = (c: string) => this.nodes[k].adj.includes(c);
-      const r = +k[1], up = k[0] + (r - 1), dn = k[0] + (r + 1);
-      const order = ['W', 'H', 'E', 'X'], i = order.indexOf(k[0]);
+      const r = +k.slice(1), up = k[0] + (r - 1), dn = k[0] + (r + 1);
+      const order = ['V', 'W', 'H', 'E', 'X'], i = order.indexOf(k[0]);
       this.link(corner[`${k}-1-1`], corner[`${k}-11`], has(up)); this.link(corner[`${k}1-1`], corner[`${k}11`], has(dn));
       this.link(corner[`${k}-1-1`], corner[`${k}1-1`], has(order[i - 1] + r)); this.link(corner[`${k}-11`], corner[`${k}11`], has(order[i + 1] + r));
     }
@@ -135,6 +136,20 @@ export class Nav {
     this.link(best, d.node);
   }
 
+  private nearLanes: { x: number; z: number; l: Lane[] } = { x: 1e9, z: 0, l: [] };
+  private nearPeds: { x: number; z: number; n: number; l: number[] } = { x: 1e9, z: 0, n: 0, l: [] };
+  /** Pavement nodes around a point, cached until it moves or doors are added. */
+  pedsNear(x: number, z: number): number[] {
+    const c = this.nearPeds;
+    if (Math.hypot(c.x - x, c.z - z) > 24 || c.n !== this.peds.length) { c.x = x; c.z = z; c.n = this.peds.length; c.l = []; this.peds.forEach((p, i) => { if (Math.abs(p.x - x) < 104 && Math.abs(p.z - z) < 104) c.l.push(i); }); }
+    return c.l;
+  }
+  private lanesNear(x: number, z: number): Lane[] {
+    const c = this.nearLanes;
+    if (Math.hypot(c.x - x, c.z - z) > 24) { c.x = x; c.z = z; c.l = this.roadLanes.filter((l) => { const m = l.x.length >> 1; return Math.hypot(l.x[m] - x, l.z[m] - z) < l.len / 2 + 135; }); }
+    return c.l;
+  }
+
   laneAt(l: Lane, t: number, out: { x: number; z: number; yaw: number }) {
     const f = Math.max(0, Math.min(l.x.length - 1.0001, t / l.step)), i = Math.floor(f), k = f - i;
     out.x = l.x[i] + (l.x[i + 1] - l.x[i]) * k; out.z = l.z[i] + (l.z[i + 1] - l.z[i]) * k;
@@ -146,6 +161,8 @@ export class Nav {
     let score = 1e9;
     for (const l of this.lanes) {
       if (l.turn) continue;
+      const m = l.x.length >> 1;
+      if (Math.hypot(l.x[m] - x, l.z[m] - z) - l.len / 2 - 2 > score) continue;
       for (let i = 0; i < l.x.length; i += 2) {
         const q = Math.hypot(l.x[i] - x, l.z[i] - z);
         if (q > score) continue;
@@ -157,8 +174,9 @@ export class Nav {
     return best;
   }
   randomLaneNear(x: number, z: number, r0: number, r1: number, rng: Rng): { lane: Lane; t: number } | null {
-    for (let k = 0; k < 24; k++) {
-      const l = rng.weighted(this.roadLanes, (q) => q.len * (q.width === 2 ? 2.4 : 1)), t = rng.range(0, l.len - 2), i = Math.floor(t / l.step);
+    const lanes = this.lanesNear(x, z);
+    if (lanes.length) for (let k = 0; k < 24; k++) {
+      const l = rng.weighted(lanes, (q) => q.len * (q.width === 2 ? 2.4 : 1)), t = rng.range(0, l.len - 2), i = Math.floor(t / l.step);
       const q = Math.hypot(l.x[i] - x, l.z[i] - z);
       if (q > r0 && q < r1) return { lane: l, t };
     }

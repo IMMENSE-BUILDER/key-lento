@@ -21,9 +21,9 @@ export class Folk {
     this.npcs.push(a); return a;
   }
   private populate(near: boolean) {
-    const g = this.g, peds = g.isl.nav.peds;
-    for (let k = 0; k < 14; k++) {
-      const i = g.rng.int(0, peds.length - 1), p = peds[i], d = g.distTo(p.x, p.z);
+    const g = this.g, peds = g.isl.nav.peds, near2 = g.isl.nav.pedsNear(g.focusX, g.focusZ);
+    if (near2.length) for (let k = 0; k < 14; k++) {
+      const i = g.rng.pick(near2), p = peds[i], d = g.distTo(p.x, p.z);
       if (d > 72 || (!near && g.onScreen(p.x, p.z, 2) && !p.door)) continue;
       const a = this.spawn(p.x, p.z);
       a.prev = i; a.node = g.rng.pick(p.links).to;

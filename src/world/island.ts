@@ -6,7 +6,8 @@ import { U } from '../render/shaders';
 import { Geo, Opt } from './builder';
 import { Nav, nodeSD, EDGES } from './nav';
 import { Props, PropType } from './props';
-import { BRIDGE_OUT, COL, DECKS, DROP, P, PIER_END, PIER_S, ROWS, S0, S1, ST, eastShore, headingAt, isLandSD, westShore } from './path';
+import { buildKeys } from './keys';
+import { ALL_ROWS, BRIDGES, BRIDGE_HW, BRIDGE_OUT, CHAIN_END, KEYS, keyAt, COL, DECKS, DROP, P, PIER_END, PIER_S, ROWS, S0, S1, ST, eastShore, headingAt, isLandSD, westShore } from './path';
 
 type Face = 'N' | 'S' | 'E' | 'W';
 export interface BoxCol { x: number; y: number; z: number; hx: number; hy: number; hz: number; yaw: number; pitch?: number }
@@ -17,7 +18,7 @@ export interface Place { x: number; z: number; yaw: number }
 const C = { road: 0x635b61, lot: 0xbfad91, walk: 0xe1d3b8, grass: 0x739e46, verge: 0x86b04c, sand: 0xf4d38f, wet: 0xcfae78, wall: 0x7d626b, line: 0xf3ead2, yellow: 0xe0a63c, drive: 0xcdbb9c };
 const WARM: [number, number, number] = [1.25, 0.98, 0.5];
 const Y = { grass: 0, sand: 0.02, lot: 0.04, walk: 0.06, verge: 0.075, apron: 0.085, road: 0.1, mark: 0.12 };
-const MAP_SCALE = 1.5, MAP_X = -340, MAP_Z = -440, MAP_W = 900, MAP_H = 900;
+const MAP_SCALE = 1, MAP_X = -440, MAP_Z = -480, MAP_W = 2100, MAP_H = 3820;
 
 export class Island {
   readonly group = new THREE.Group();
@@ -34,8 +35,8 @@ export class Island {
   readonly signs = new SignSheet();
   private mc: CanvasRenderingContext2D;
   private chunks = new Map<string, Geo>();
-  private reserved: [number, number, number, number][] = [];
-  private rng = new Rng(4242);
+  reserved: [number, number, number, number][] = [];
+  rng = new Rng(4242);
   private idc = 3;
   private wires: number[] = [];
   private flora: { x: number; z: number; ref: SpriteRef; tint: number }[] = [];
@@ -53,8 +54,19 @@ export class Island {
     this.trailerPark();
     this.streetFurniture();
     this.vegetation();
+    buildKeys(this);
     this.finish();
   }
+
+  /** Nearest clinic, police station or ammo shop anywhere on the chain. */
+  nearestPlace(kind: string, x: number, z: number): Place | null {
+    let b: Place | null = null, bd = 1e9;
+    for (const k in this.places) if (k === kind || k.startsWith(kind + ':')) { const p = this.places[k], q = Math.hypot(p.x - x, p.z - z); if (q < bd) { bd = q; b = p; } }
+    return b;
+  }
+  private plants: { z: number; mesh: THREE.Object3D }[] = [];
+  /** Hide scenery the camera cannot reach. */
+  show(z: number, r: number) { this.props.show(z, r); for (const p of this.plants) p.mesh.visible = Math.abs(p.z + 80 - z) < 80 + r; }
 
   static mapX = (x: number) => (x - MAP_X) * MAP_SCALE;
   static mapZ = (z: number) => (z - MAP_Z) * MAP_SCALE;
@@ -67,22 +79,22 @@ export class Island {
     if (!g) this.chunks.set(k, (g = new Geo()));
     return g;
   }
-  private newId() { this.idc = (this.idc % 1900) + 1; return this.idc; }
+  newId() { this.idc = (this.idc % 1900) + 1; return this.idc; }
   private yawOf(s: number, f: Face) { return headingAt(s) + { S: 0, E: Math.PI / 2, N: Math.PI, W: -Math.PI / 2 }[f]; }
   /** Point a chunk's builder at a structure's local frame (+z is its front). */
-  private place(s: number, d: number, f: Face, y = 0) {
+  place(s: number, d: number, f: Face, y = 0) {
     const p = P(s, d), yaw = this.yawOf(s, f), g = this.chunk(p.x, p.z);
     g.at(p.x, y, p.z, yaw);
     g.id = this.newId();
     const w = (lx: number, lz: number) => ({ x: p.x + Math.cos(yaw) * lx + Math.sin(yaw) * lz, z: p.z - Math.sin(yaw) * lx + Math.cos(yaw) * lz });
     return { g, p, yaw, w };
   }
-  private reserve(s0: number, s1: number, d0: number, d1: number) { this.reserved.push([Math.min(s0, s1), Math.max(s0, s1), Math.min(d0, d1), Math.max(d0, d1)]); }
-  private isFree(s: number, d: number, m: number) {
+  reserve(s0: number, s1: number, d0: number, d1: number) { this.reserved.push([Math.min(s0, s1), Math.max(s0, s1), Math.min(d0, d1), Math.max(d0, d1)]); }
+  isFree(s: number, d: number, m: number) {
     for (const r of this.reserved) if (s > r[0] - m && s < r[1] + m && d > r[2] - m && d < r[3] + m) return false;
     return true;
   }
-  private strip(s0: number, s1: number, d0: number | ((s: number) => number), d1: number | ((s: number) => number), y: number, color: number, o: { step?: number; map?: number | null; solid?: boolean; opt?: Opt } = {}) {
+  strip(s0: number, s1: number, d0: number | ((s: number) => number), d1: number | ((s: number) => number), y: number, color: number, o: { step?: number; map?: number | null; solid?: boolean; opt?: Opt } = {}) {
     const f0 = typeof d0 === 'number' ? () => d0 : d0, f1 = typeof d1 === 'number' ? () => d1 : d1;
     const n = Math.max(1, Math.ceil((s1 - s0) / (o.step ?? 5)));
     const mc = o.map === null ? 0 : (o.map ?? color);
@@ -107,19 +119,19 @@ export class Island {
       }
     }
   }
-  private flat(g: Geo, x: number, z: number, w: number, l: number, y: number, color: number) {
+  flat(g: Geo, x: number, z: number, w: number, l: number, y: number, color: number) {
     g.poly([[x - w / 2, y, z + l / 2], [x + w / 2, y, z + l / 2], [x + w / 2, y, z - l / 2], [x - w / 2, y, z - l / 2]], color, { id: 0 });
   }
-  private solid(p: { x: number; z: number }, yaw: number, w: number, h: number, l: number, lx = 0, lz = 0, y = 0) {
+  solid(p: { x: number; z: number }, yaw: number, w: number, h: number, l: number, lx = 0, lz = 0, y = 0) {
     this.boxes.push({ x: p.x + Math.cos(yaw) * lx + Math.sin(yaw) * lz, y: y + h / 2, z: p.z - Math.sin(yaw) * lx + Math.cos(yaw) * lz, hx: w / 2, hy: h / 2, hz: l / 2, yaw });
   }
-  private mapRect(p: { x: number; z: number }, yaw: number, w: number, l: number, color: string) {
+  mapRect(p: { x: number; z: number }, yaw: number, w: number, l: number, color: string) {
     const c = this.mc;
     c.save(); c.translate(Island.mapX(p.x), Island.mapZ(p.z)); c.rotate(-yaw);
     c.fillStyle = color; c.fillRect((-w / 2) * MAP_SCALE, (-l / 2) * MAP_SCALE, w * MAP_SCALE, l * MAP_SCALE); c.restore();
   }
   /** Flat panel stuck on a wall. face 0 front, 1 right, 2 back, 3 left; u runs along the wall. */
-  private panel(g: Geo, face: number, hw: number, hl: number, u: number, y: number, w: number, h: number, color: number, o: Opt = {}, off = 0.05) {
+  panel(g: Geo, face: number, hw: number, hl: number, u: number, y: number, w: number, h: number, color: number, o: Opt = {}, off = 0.05) {
     const a = u - w / 2, b = u + w / 2, Y1 = y + h;
     const q: [number, number, number][] = face === 0 ? [[a, y, hl + off], [b, y, hl + off], [b, Y1, hl + off], [a, Y1, hl + off]]
       : face === 2 ? [[b, y, -hl - off], [a, y, -hl - off], [a, Y1, -hl - off], [b, Y1, -hl - off]]
@@ -127,26 +139,26 @@ export class Island {
           : [[-hw - off, y, a], [-hw - off, y, b], [-hw - off, Y1, b], [-hw - off, Y1, a]];
     g.poly(q, color, o);
   }
-  private window(g: Geo, face: number, hw: number, hl: number, u: number, y: number, w: number, h: number, trim = 0xf4ecdc, lit = this.rng.chance(0.55), mull = true) {
+  window(g: Geo, face: number, hw: number, hl: number, u: number, y: number, w: number, h: number, trim = 0xf4ecdc, lit = this.rng.chance(0.55), mull = true) {
     this.panel(g, face, hw, hl, u, y - 0.14, w + 0.36, h + 0.3, trim, {}, 0.05);
     this.panel(g, face, hw, hl, u, y, w, h, 0x27323f, {}, 0.09);
     if (lit) this.panel(g, face, hw, hl, u, y, w, h, 0xffd772, { emis: 0.3 }, 0.1);
     this.panel(g, face, hw, hl, u - w * 0.18, y + h * 0.15, 0.16, h * 0.7, 0x7f98a6, {}, 0.12);
     if (mull) this.panel(g, face, hw, hl, u + 0.05, y, 0.12, h, trim, {}, 0.13);
   }
-  private door(g: Geo, hw: number, hl: number, u: number, color: number, w = 1.15) {
+  door(g: Geo, hw: number, hl: number, u: number, color: number, w = 1.15) {
     this.panel(g, 0, hw, hl, u, 0, w + 0.35, 2.45, 0xf4ecdc, {}, 0.06);
     this.panel(g, 0, hw, hl, u, 0, w, 2.25, color, {}, 0.1);
     this.panel(g, 0, hw, hl, u + w * 0.3, 1, 0.14, 0.18, 0xf7d468, {}, 0.14);
     g.box(u, 0, hl + 0.5, w + 0.8, 0.14, 0.9, 0xa79b8c);
   }
-  private sprite(kind: string, s: number, d: number) { const p = P(s, d); this.spriteXZ(kind, p.x, p.z); }
+  sprite(kind: string, s: number, d: number) { const p = P(s, d); this.spriteXZ(kind, p.x, p.z); }
   private spriteXZ(kind: string, x: number, z: number) {
     const n = Object.keys(this.sprites.refs).filter((k) => k.startsWith(kind));
     this.flora.push({ x, z, ref: this.sprites.refs[this.rng.pick(n)], tint: this.rng.range(0.94, 1.05) });
     if (kind === 'tree' || kind === 'palm' || kind === 'red') this.trunks.push({ x, z, r: kind === 'palm' ? 0.28 : 0.38 });
   }
-  private poleSign(s: number, d: number, lines: string[], bg: string, fg: string, h = 5.4) {
+  poleSign(s: number, d: number, lines: string[], bg: string, fg: string, h = 5.4) {
     const { g, p } = this.place(s, d, 'S');
     const yaw = this.rng.range(-0.16, 0.22);
     g.at(p.x, 0, p.z, yaw);
@@ -176,20 +188,21 @@ export class Island {
     // Seawall skirt and the shallow band beyond it.
     for (const f of [eastShore, westShore]) {
       const sgn = f === eastShore ? 1 : -1, st = 2;
-      for (let s = S0; s < S1; s += st) {
+      for (let s = S0; s < CHAIN_END; s += st) {
+        if (!keyAt(s) || !keyAt(s + st)) continue;
         const a = P(s, f(s)), b = P(s + st, f(s + st)), g = this.chunk(a.x, a.z);
         g.m.identity();
-        const beach = sgn > 0 && s > 100 && s < 446;
+        const beach = sgn > 0 && (s > 100 && s < 446 || s > 3680 && s < 3990);
         g.poly([[a.x, -1.6, a.z], [b.x, -1.6, b.z], [b.x, 0, b.z], [a.x, 0, a.z]], beach ? 0xa48d74 : C.wall, { id: 1 });
         if (!beach) { const a2 = P(s, f(s) - sgn * 0.8), b2 = P(s + st, f(s + st) - sgn * 0.8); g.poly([[a.x, 0.05, a.z], [b.x, 0.05, b.z], [b2.x, 0.05, b2.z], [a2.x, 0.05, a2.z]], 0x9c8088, { id: 0 }); }
       }
     }
-    for (const s of [S0, S1]) {
+    for (const s of KEYS.flatMap((k) => [k.s0, k.s1])) {
       const a = P(s, westShore(s)), b = P(s, eastShore(s)), g = this.chunk(a.x, a.z);
       g.m.identity(); g.poly([[a.x, -1.6, a.z], [b.x, -1.6, b.z], [b.x, 0, b.z], [a.x, 0, a.z]], C.wall, { id: 1 });
     }
     // Unfinished highway bridges off each tip.
-    for (const [a, b, bar] of [[-BRIDGE_OUT, S0, -16], [S1, S1 + BRIDGE_OUT, S1 + 16]]) {
+    for (const [a, b, bar] of [[-BRIDGE_OUT, S0, -16], [CHAIN_END, CHAIN_END + BRIDGE_OUT, CHAIN_END + 16]]) {
       this.strip(a, b, -11.4, 11.4, 0.02, 0xb4a4a4);
       this.strip(a, b, -10, 10, Y.road, C.road);
       for (const d of [-11, 11]) {
@@ -211,10 +224,10 @@ export class Island {
     for (const [a, b] of EDGES) {
       const [sa, da] = nodeSD(a), [sb, db] = nodeSD(b);
       if (a[0] === b[0]) {
-        const h = a[0] === 'H';
+        const h = a[0] === 'H', dirt = !h && keyAt(sa)?.id === 'mangrove';
         for (const sg of [-1, 1]) {
           const o = h ? [11.4, 14.6] : [ST + 0.7, ST + 3];
-          this.strip(sa - 7.5, sb + 7.5, da + sg * o[0], da + sg * o[1], Y.walk, C.walk);
+          this.strip(sa - 7.5, sb + 7.5, da + sg * o[0], da + sg * o[1], Y.walk, dirt ? 0x9a8a5e : C.walk);
           if (h) this.strip(sa, sb, sg * 9.8, sg * 11.5, 0.05, C.verge, { map: null });
         }
         this.reserve(sa - 8, sb + 8, da - (h ? 15 : 8), da + (h ? 15 : 8));
@@ -225,14 +238,15 @@ export class Island {
     }
     this.strip(S0, ROWS[0], -10, 10, Y.road, C.road); this.strip(ROWS[5], S1, -10, 10, Y.road, C.road);
     this.reserve(S0, ROWS[0], -15, 15); this.reserve(ROWS[5], S1, -15, 15);
+    { const e = ALL_ROWS[ALL_ROWS.length - 1].s; this.strip(e, CHAIN_END, -10, 10, Y.road, C.road); this.reserve(e, CHAIN_END, -15, 15); }
     for (const [a, b] of EDGES) {
       const [sa, da] = nodeSD(a), [sb, db] = nodeSD(b);
       if (a[0] === b[0]) {
         const w = a[0] === 'H' ? HWY : ST;
-        this.strip(sa - (w === ST ? ST : 0), sb + (w === ST ? ST : 0), da - w, da + w, Y.road, C.road);
+        this.strip(sa - (w === ST ? ST : 0), sb + (w === ST ? ST : 0), da - w, da + w, Y.road, w === ST && keyAt(sa)?.id === 'mangrove' ? 0xa88a62 : C.road);
       } else this.strip(sa - ST, sa + ST, da - ST, db + ST, Y.road, C.road, { step: 9 });
       if (a[0] !== b[0] || a[0] !== 'H') {
-        if (a[0] === b[0]) mark(sa + 10, sb - 10, da, 0.16, C.yellow, 3, 5);
+        if (a[0] === b[0]) { if (keyAt(sa)?.id !== 'mangrove') mark(sa + 10, sb - 10, da, 0.16, C.yellow, 3, 5); }
         else for (let d = da + (a[0] === 'H' ? 15 : 9); d < db - (b[0] === 'H' ? 15 : 9); d += 8) this.strip(sa - 0.08, sa + 0.08, d, d + 3, Y.mark, C.yellow, { map: null });
       }
     }
@@ -240,7 +254,7 @@ export class Island {
     for (const k in this.nav.nodes) {
       const [s, d] = nodeSD(k), hd = k[0] === 'H' ? HWY : ST;
       for (const a of [-1, 1]) for (const b of [-1, 1]) {
-        const needS = this.nav.nodes[k].adj.includes(k[0] + (+k[1] + a)), order = 'WHEX', needD = this.nav.nodes[k].adj.includes(order[order.indexOf(k[0]) + b] + k[1]);
+        const needS = this.nav.nodes[k].adj.includes(k[0] + (+k.slice(1) + a)), order = 'VWHEX', needD = this.nav.nodes[k].adj.includes(order[order.indexOf(k[0]) + b] + k.slice(1));
         if (!(needS || k[0] === 'H') || !needD) continue;
         const R = 3, cs = s + a * (ST + R), cd = d + b * (hd + R);
         const g0 = P(s + a * ST, d + b * hd), g = this.chunk(g0.x, g0.z);
@@ -252,9 +266,9 @@ export class Island {
       }
     }
     // Highway markings and planted median.
-    const segs = [[S0, ROWS[0]], ...ROWS.slice(0, -1).map((r, i) => [r, ROWS[i + 1]]), [ROWS[5], S1]];
+    const segs = [[S0, ROWS[0]], ...ALL_ROWS.slice(0, -1).map((r, i) => [r.s, ALL_ROWS[i + 1].s]), [ALL_ROWS[ALL_ROWS.length - 1].s, CHAIN_END]];
     for (const [a, b] of segs) {
-      const s0 = a === S0 ? a : a + 10, s1 = b === S1 ? b : b - 10;
+      const s0 = a === S0 ? a : a + 10, s1 = b === CHAIN_END ? b : b - 10;
       for (const sg of [-1, 1]) {
         mark(s0, s1, sg * 9.55, 0.2, C.line);
         mark(s0, s1, sg * 2.55, 0.18, C.yellow);
@@ -266,16 +280,16 @@ export class Island {
     }
     // Crosswalks.
     for (const k in this.nav.nodes) {
-      const [s, d] = nodeSD(k), order = 'WHEX', hd = k[0] === 'H' ? HWY : ST;
+      const [s, d] = nodeSD(k), order = 'VWHEX', hd = k[0] === 'H' ? HWY : ST;
       for (const a of [-1, 1]) {
-        if (this.nav.nodes[k].adj.includes(k[0] + (+k[1] + a))) for (let q = -hd + 0.7; q < hd - 0.2; q += 1.25) { const c = s + a * 6.4; this.strip(c - 1, c + 1, d + q, d + q + 0.62, Y.mark, C.line, { map: null }); }
-        if (this.nav.nodes[k].adj.includes(order[order.indexOf(k[0]) + a] + k[1])) for (let q = -ST + 0.5; q < ST - 0.4; q += 1.25) { const c = d + a * (hd + 2.4); this.strip(s + q, s + q + 0.62, c - 1, c + 1, Y.mark, C.line, { map: null }); }
+        if (this.nav.nodes[k].adj.includes(k[0] + (+k.slice(1) + a))) for (let q = -hd + 0.7; q < hd - 0.2; q += 1.25) { const c = s + a * 6.4; this.strip(c - 1, c + 1, d + q, d + q + 0.62, Y.mark, C.line, { map: null }); }
+        if (this.nav.nodes[k].adj.includes(order[order.indexOf(k[0]) + a] + k.slice(1))) for (let q = -ST + 0.5; q < ST - 0.4; q += 1.25) { const c = d + a * (hd + 2.4); this.strip(s + q, s + q + 0.62, c - 1, c + 1, Y.mark, C.line, { map: null }); }
       }
     }
   }
 
   // ---------- buildings ----------
-  private shop(s: number, d: number, f: Face, name: string, o: ShopOpt): { yaw: number; p: { x: number; z: number } } {
+  shop(s: number, d: number, f: Face, name: string, o: ShopOpt): { yaw: number; p: { x: number; z: number } } {
     const { w, l } = o, h = o.h ?? 4.2, { g, p, yaw, w: at } = this.place(s, d, f), hw = w / 2, hl = l / 2, r = this.rng;
     const layer = o.layer ?? 'siding';
     g.box(0, 0, 0, w, h, l, o.wall, { layer }, { none: true });
@@ -317,7 +331,7 @@ export class Island {
     return { yaw, p };
   }
 
-  private house(s: number, d: number, f: Face, street: number): { door: { x: number; z: number }; yaw: number } {
+  house(s: number, d: number, f: Face, street: number): { door: { x: number; z: number }; yaw: number } {
     const r = this.rng, w = r.range(11, 13.5), l = r.range(8, 9), h = 3.1;
     const { g, p, yaw, w: at } = this.place(s, d, f), hw = w / 2, hl = l / 2;
     const wall = r.pick([0xf0dcae, 0xa9d2cb, 0xf0b9a0, 0xe8e2d2, 0x9db7d2, 0xe9c06d, 0xc7d9a2, 0xe3a0a0]), roof = r.pick([0xb4654a, 0x8b8590, 0x5f7f86, 0xa8553f, 0x767078, 0xc9c2b8]), trim = r.pick([0xf6efe1, 0xf6efe1, 0x24706a, 0x7b4a35]);
@@ -359,7 +373,7 @@ export class Island {
   }
 
   /** A commercial lot: car park in front, shop behind, driveway to the highway. */
-  private lot(s0: number, s1: number, side: 1 | -1, name: string, o: Partial<ShopOpt> = {}, kind: Spot['kind'] = 'lot') {
+  lot(s0: number, s1: number, side: 1 | -1, name: string, o: Partial<ShopOpt> = {}, kind: Spot['kind'] = 'lot') {
     const r = this.rng, mid = (s0 + s1) / 2, f: Face = side > 0 ? 'W' : 'E', l = o.l ?? 11, bd = side * (34 + l / 2);
     const st: ShopOpt = { w: Math.min(s1 - s0 - 6, o.w ?? r.range(15, 20)), l, wall: 0xf0dcae, roof: 0xbdb7bb, ...o } as ShopOpt;
     const res = this.shop(mid, bd, f, name, st);
@@ -386,7 +400,7 @@ export class Island {
     return res;
   }
 
-  private gas(s0: number, s1: number, side: 1 | -1, name: string) {
+  gas(s0: number, s1: number, side: 1 | -1, name: string) {
     const mid = (s0 + s1) / 2, res = this.lot(s0, s1, side, name, { w: 15, l: 9, wall: 0xf4efe2, roof: 0xd4cdc7, awning: 0xd8402f, signBg: '#f6efe0', signFg: '#c63a2c' });
     const { g, p, yaw } = this.place(mid + 1, side * 24, side > 0 ? 'W' : 'E');
     for (const x of [-6.5, 6.5]) for (const z of [-2.8, 2.8]) { g.box(x, 0, z, 0.4, 4.6, 0.4, 0xe9e2d6); this.solid(p, yaw, 0.4, 4.6, 0.4, x, z); }
@@ -458,13 +472,13 @@ export class Island {
       }
     }
   }
-  private mark(k: string, r: { yaw: number; p: { x: number; z: number } }) {
+  mark(k: string, r: { yaw: number; p: { x: number; z: number } }) {
     const door = [...this.nav.peds].reverse().find((q) => q.door)!.door!;
     this.places[k] = { x: door.x, z: door.z, yaw: r.yaw };
   }
 
   // ---------- waterfront ----------
-  private deck(r: [number, number, number, number], posts: boolean) {
+  deck(r: [number, number, number, number], posts: boolean) {
     const [s0, s1, d0, d1] = r, sc = (s0 + s1) / 2, dc = (d0 + d1) / 2, { g, p, yaw } = this.place(sc, dc, 'S');
     const w = d1 - d0, l = s1 - s0;
     g.id = 1;
@@ -477,7 +491,7 @@ export class Island {
     this.mapRect(p, yaw, w, l, '#a86c3c');
     this.reserve(s0, s1, d0, d1);
   }
-  private boat(s: number, d: number, yaw: number, kind: number) {
+  boat(s: number, d: number, yaw: number, kind: number) {
     const { g, p } = this.place(s, d, 'S', -1.2);
     g.at(p.x, -1.2, p.z, yaw + headingAt(s));
     const hull = this.rng.pick([0xf4efe6, 0xd8e6ea, 0xe8d6b0]), stripe = this.rng.pick([0x23365c, 0xc63a2c, 0x1f8f8a]), L = kind ? 9 : 5.6, W = kind ? 3 : 2.1;
@@ -532,7 +546,7 @@ export class Island {
     for (let d = -146; d < -84; d += 2.5) if (Math.abs(d + 114) > 5) this.props.add('chain', 426.5, d);
     for (const [s, d] of [[382, -88], [382, -118], [412, -108], [388, -146]]) { const q = this.props.add('globe', s, d); this.lampFor(q, 8, 1.1, WARM); }
   }
-  private lampFor(q: { x: number; z: number; idx: number }, r: number, k: number, color: [number, number, number]) { this.lamps.push({ x: q.x, y: 4, z: q.z, r, color, k, prop: this.props.list.length - 1 }); }
+  lampFor(q: { x: number; z: number; idx: number }, r: number, k: number, color: [number, number, number]) { this.lamps.push({ x: q.x, y: 4, z: q.z, r, color, k, prop: this.props.list.length - 1 }); }
 
   private beach() {
     const r = this.rng;
@@ -667,20 +681,24 @@ export class Island {
     this.props.build(this.group, mat);
 
     const wg = new Geo(); wg.at(0, 0, 0);
-    const cx = 40, cz = 0, R = 1300, N = 12;
+    const cx = 560, cz = 1390, R = 3300, N = 24;
     for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) { const q = (R * 2) / N, x = cx - R + i * q, z = cz - R + j * q; wg.poly([[x, -1.2, z + q], [x + q, -1.2, z + q], [x + q, -1.2, z], [x, -1.2, z]], 0xffffff); }
     const water = waterMaterial(), wm = new THREE.Mesh(wg.build(), water); wm.renderOrder = 2;
     this.group.add(wm);
     const sg = new Geo(); sg.at(0, 0, 0);
-    for (const f of [eastShore, westShore]) { const e = f === eastShore ? 1 : -1; for (let s = S0; s < S1; s += 3) for (const [w0, w1, c] of [[0, 2.2, 0xfffff2], [2.2, 5.5, 0xf4faf2]] as const) { const a = P(s, f(s) + e * w0), b = P(s + 3, f(s + 3) + e * w0), c2 = P(s + 3, f(s + 3) + e * w1), d = P(s, f(s) + e * w1); sg.poly([[a.x, -1.17, a.z], [b.x, -1.17, b.z], [c2.x, -1.17, c2.z], [d.x, -1.17, d.z]], c); } }
+    for (const f of [eastShore, westShore]) { const e = f === eastShore ? 1 : -1; for (let s = S0; s < CHAIN_END; s += 3) for (const [w0, w1, c] of [[0, 2.2, 0xfffff2], [2.2, 5.5, 0xf4faf2]] as const) { const a = P(s, f(s) + e * w0), b = P(s + 3, f(s + 3) + e * w0), c2 = P(s + 3, f(s + 3) + e * w1), d = P(s, f(s) + e * w1); sg.poly([[a.x, -1.17, a.z], [b.x, -1.17, b.z], [c2.x, -1.17, c2.z], [d.x, -1.17, d.z]], c); } }
     const shoreGeo = sg.build(), col = shoreGeo.getAttribute('color') as THREE.BufferAttribute;
     for (let i = 0; i < col.count; i++) { const k = col.getZ(i) > 0.948 && col.getX(i) > 0.98 ? 1.2 : 1.09; col.setXYZ(i, k, k, k * 0.98); }
     this.group.add(new THREE.Mesh(shoreGeo, water));
 
-    const batch = new SpriteBatch(this.flora.length, this.sprites.texture, false);
-    for (const f of this.flora) batch.add(f.x, 0, f.z, f.ref.u, f.ref.v, f.ref.uw, f.ref.vh, f.ref.w, f.ref.h, f.ref.foot, 1, f.tint, f.tint, f.tint, 0);
-    batch.commit();
-    this.group.add(batch.mesh);
+    const bands = new Map<number, typeof this.flora>();
+    for (const f of this.flora) { const b = Math.floor(f.z / 160); (bands.get(b) ?? bands.set(b, []).get(b)!).push(f); }
+    for (const [b, l] of bands) {
+      const batch = new SpriteBatch(l.length, this.sprites.texture, false);
+      for (const f of l) batch.add(f.x, 0, f.z, f.ref.u, f.ref.v, f.ref.uw, f.ref.vh, f.ref.w, f.ref.h, f.ref.foot, 1, f.tint, f.tint, f.tint, 0);
+      batch.commit();
+      this.group.add(batch.mesh); this.plants.push({ z: b * 160, mesh: batch.mesh });
+    }
 
     const lg = new THREE.BufferGeometry();
     lg.setAttribute('position', new THREE.Float32BufferAttribute(this.wires, 3));
@@ -690,4 +708,4 @@ export class Island {
   }
 }
 const HWY = 10;
-interface ShopOpt { w: number; l: number; h?: number; floors?: number; wall: number; roof: number; trim?: number; layer?: Layer; roofLayer?: Layer; style?: 'flat' | 'gable' | 'hip' | 'barrel' | 'front'; awning?: number; door?: number; signBg?: string; signFg?: string }
+export interface ShopOpt { w: number; l: number; h?: number; floors?: number; wall: number; roof: number; trim?: number; layer?: Layer; roofLayer?: Layer; style?: 'flat' | 'gable' | 'hip' | 'barrel' | 'front'; awning?: number; door?: number; signBg?: string; signFg?: string }

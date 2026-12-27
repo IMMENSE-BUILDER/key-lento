@@ -8,6 +8,8 @@ import { TOWNSPEOPLE, castIndex } from './cast';
 import type { LightSrc } from '../render/pipeline';
 
 const TRAFFIC = 24, PARKED = 178;
+/** Parked cars exist within this distance of the player and move along the chain with them. */
+const REACH = 430;
 
 /** Owns every car: parking, traffic drivers, damage, fires and chain explosions. */
 export class Fleet {
@@ -24,11 +26,13 @@ export class Fleet {
   remove(v: Vehicle) { v.dispose(); const i = this.list.indexOf(v); if (i >= 0) this.list.splice(i, 1); }
 
   /** Fill driveways and lots with rarity-weighted models in model-specific paint. */
-  park() {
+  park(min = 0) {
     const { rng, isl } = this.g, chance = { drive: 0.85, trailer: 0.8, dealer: 0.75, marina: 0.45, lot: 0.3 };
-    const order = isl.spots.map((_, i) => i).sort(() => rng.next() - 0.5);
-    let n = 0;
-    for (const i of order) if (n < PARKED && rng.chance(chance[isl.spots[i].kind])) { this.parkAt(i); n++; }
+    for (const v of [...this.list]) if (v.role === 'parked' && v.spot >= 0 && this.g.distTo(v.x, v.z) > REACH + 60) this.remove(v);
+    const parked = this.list.filter((v) => v.role === 'parked'), used = new Set(parked.map((v) => v.spot));
+    const order = isl.spots.map((_, i) => i).filter((i) => { const d = this.g.distTo(isl.spots[i].x, isl.spots[i].z); return d < REACH && d >= min && !used.has(i); }).sort(() => rng.next() - 0.5);
+    let n = parked.length;
+    for (const i of order) if (n < PARKED && !this.list.some((v) => dist2(v.x, v.z, isl.spots[i].x, isl.spots[i].z) < 3.4) && rng.chance(chance[isl.spots[i].kind])) { this.parkAt(i); n++; }
   }
   private parkAt(i: number) {
     const { rng, isl } = this.g, s = isl.spots[i];
@@ -36,6 +40,8 @@ export class Fleet {
     const v = this.spawn(m.id, s.x + rng.range(-0.15, 0.15), s.z + rng.range(-0.15, 0.15), s.yaw + rng.range(-0.04, 0.04));
     v.role = 'parked'; v.spot = i;
   }
+
+  private tidyT = 0;
 
   private spawnTraffic(r0: number, r1: number) {
     const { rng, isl, focusX: x, focusZ: z } = this.g, q = isl.nav.randomLaneNear(x, z, r0, r1, rng);
@@ -232,10 +238,11 @@ export class Fleet {
       for (const v of [...this.list]) if ((v.role === 'idle' || (v.role === 'parked' && v.spot < 0)) && v !== g.car && v !== g.heroCar && g.distTo(v.x, v.z) > 125) this.remove(v);
     }
     if ((this.houseT -= dt) <= 0) {
-      this.houseT = 2.5;
+      this.houseT = 0.15; this.tidyT++;
       const parked = this.list.filter((v) => v.role === 'parked');
-      if (parked.length < PARKED - 6) { const used = new Set(parked.map((v) => v.spot)), i = g.rng.int(0, g.isl.spots.length - 1), s = g.isl.spots[i]; if (!used.has(i) && g.distTo(s.x, s.z) > 110 && !this.list.some((v) => dist2(v.x, v.z, s.x, s.z) < 3.4)) this.parkAt(i); }
-      g.isl.props.repairFar(g.focusX, g.focusZ);
+      let far = 0; for (const v of parked) if (v.spot >= 0 && far < 4 && g.distTo(v.x, v.z) > REACH + 60) { this.remove(v); far++; }
+      for (let k = 0; k < 12 && parked.length - far < PARKED - 6; k++) { const used = new Set(parked.map((v) => v.spot)), i = g.rng.int(0, g.isl.spots.length - 1), s = g.isl.spots[i], d = g.distTo(s.x, s.z); if (!used.has(i) && d > 110 && d < REACH && !this.list.some((v) => dist2(v.x, v.z, s.x, s.z) < 3.4)) { this.parkAt(i); break; } }
+      if (this.tidyT % 16 === 0) g.isl.props.repairFar(g.focusX, g.focusZ);
     }
   }
   seed() { for (let i = 0; i < 260 && this.list.filter((v) => v.role === 'traffic').length < TRAFFIC; i++) this.spawnTraffic(14, 100); }
